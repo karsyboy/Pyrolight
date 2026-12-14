@@ -69,7 +69,7 @@ jobs:
             libxext-dev libxi-dev libxinerama-dev libxkbcommon-dev libxrandr-dev \
             libxss-dev libxt-dev libxv-dev libxxf86vm-dev libxcb-dri3-dev libxau-dev \
             libx11-xcb-dev libxfixes-dev libxtst-dev wayland-protocols libopus-dev \
-            libvdpau-dev libgl-dev libpipewire-0.3-dev liburing-dev vulkan-sdk cmake \
+            libvdpau-dev libgl-dev libpipewire-0.3-dev liburing-dev libexpat1-dev vulkan-sdk cmake \
             libwayland-dev libdecor-0-dev qt6-wayland
           python3 -m pip install --user meson
           mkdir -p dep_root/bin
@@ -80,7 +80,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: libsdl-org/SDL
-          ref: ae7dae5b630d870d02795878d0109d67c212518e
+          ref: a3788bf74a279e1f82fc38cec8c8fccbbf248a5c
           path: deps/SDL
           persist-credentials: false
 
@@ -100,7 +100,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: libsdl-org/sdl2-compat
-          ref: 0cc83e9ad87e0f7881914862661da24c8c457eef
+          ref: 405a13b6aadf11cb440a9df49d18ee6cb8a87bd7
           path: deps/sdl2-compat
           persist-credentials: false
 

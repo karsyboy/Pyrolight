@@ -31,7 +31,7 @@ verified.
 The packages depend on what the payload links against but does not bundle,
 plus the libraries SDL loads at runtime: glibc 2.35 and libstdc++ from GCC 12
 or later (the Ubuntu 22.04 build environment), GL/EGL (GLVND), X11 and XCB,
-libwayland, libdrm, fontconfig, FreeType, HarfBuzz, zlib, libudev (controller
+libwayland, libdrm, expat (host pairing XML), fontconfig, FreeType, HarfBuzz, zlib, libudev (controller
 hotplug) and ALSA. Package names differ per distribution and are listed in
 `nfpm.yaml`.
 

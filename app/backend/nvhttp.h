@@ -147,6 +147,13 @@ public:
 
     qint64 probePyroWaveDownloadKbps();
 
+    QByteArray
+    openConnectionToByteArray(QUrl url,
+                              const QByteArray* postBody,
+                              QString contentType,
+                              int timeoutMs,
+                              NvLogLevel logLevel = NvLogLevel::NVLL_VERBOSE);
+
     void setServerCert(QSslCertificate serverCert);
     void setAddress(NvAddress address);
     void setHttpsPort(uint16_t port);
@@ -159,6 +166,8 @@ public:
     uint16_t httpPort();
 
     uint16_t httpsPort();
+
+    bool useTrueUid();
 
     static
     QVector<int>
@@ -199,6 +208,13 @@ private:
     openConnection(QUrl baseUrl,
                    QString command,
                    QString arguments,
+                   int timeoutMs,
+                   NvLogLevel logLevel, qint64* probeBytes = nullptr);
+
+    QNetworkReply*
+    openConnection(QUrl url,
+                   const QByteArray* postBody,
+                   QString contentType,
                    int timeoutMs,
                    NvLogLevel logLevel, qint64* probeBytes = nullptr);
 

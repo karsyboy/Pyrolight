@@ -1230,7 +1230,6 @@ void PlVkRenderer::renderPlaceboFrame(pl_frame& mappedFrame)
     pl_frame targetFrame;
     if (!m_HasPendingSwapchainFrame) return;
 
-    applyColorspaceHint(mappedFrame.color);
     pl_frame_from_swapchain(&targetFrame, &m_SwapchainFrame);
 
 #ifndef PLVK_USE_EARLY_RENDER_TO_WAIT
@@ -1274,6 +1273,10 @@ void PlVkRenderer::renderPlaceboFrame(pl_frame& mappedFrame)
         pl_swapchain_colorspace_hint(m_Swapchain, &targetFrame.color);
     }
 #endif
+
+    // Apply the colorspace hint for subsequent frames after submitting the
+    // current frame. The hint takes the lock held from start_frame to submit_frame.
+    applyColorspaceHint(mappedFrame.color);
 
 #ifdef Q_OS_WIN32
     // On Windows, we swap buffers here instead of waitToRender()

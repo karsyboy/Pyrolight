@@ -58,7 +58,7 @@ before changing the pin.
 ### Linux
 
 Install Qt 6, CMake, Vulkan development tools, FFmpeg, libplacebo, SDL2,
-SDL2_ttf, OpenSSL, Opus, and the VA-API/VDPAU/X11/Wayland development packages
+SDL2_ttf, OpenSSL, expat, Opus, and the VA-API/VDPAU/X11/Wayland development packages
 for your distribution. With PyroWave installed as above:
 
 ```sh

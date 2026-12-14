@@ -80,6 +80,7 @@ overrides:
       - libxtst6
       - libice6
       - libsm6
+      - libexpat1
       - libfontconfig1
       - libfreetype6
       - libharfbuzz0b
@@ -119,6 +120,7 @@ overrides:
       - libXtst
       - libICE
       - libSM
+      - expat
       - fontconfig
       - freetype
       - harfbuzz
@@ -152,6 +154,7 @@ overrides:
       - libxtst
       - libice
       - libsm
+      - expat
       - fontconfig
       - freetype2
       - harfbuzz
