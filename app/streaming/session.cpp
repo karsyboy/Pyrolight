@@ -924,8 +924,7 @@ bool Session::initialize(QQuickWindow* qtWindow)
     }
     case StreamingPreferences::VCC_FORCE_PYROWAVE:
         m_SupportedVideoFormats.clear();
-        m_SupportedVideoFormats.append((m_Preferences->enableYUV444 ? VIDEO_FORMAT_PYROWAVE_444 : VIDEO_FORMAT_PYROWAVE) |
-                                       (m_Preferences->enableHdr ? VIDEO_FORMAT_PYROWAVE_HDR : 0));
+        m_SupportedVideoFormats.append(LiPyroWaveVideoFormat(m_Preferences->enableYUV444, m_Preferences->enableHdr));
         break;
     case StreamingPreferences::VCC_FORCE_H264:
         m_SupportedVideoFormats.removeByMask(~VIDEO_FORMAT_MASK_H264);
@@ -1059,8 +1058,10 @@ bool Session::validateLaunch(SDL_Window* testWindow)
         return false;
 #else
         const int modes = LiPyroWaveAdvertisedModes(m_Computer->serverCodecModeSupport);
-        const int chromaMode = m_Preferences->enableYUV444 ? SCM_PYROWAVE_444 : SCM_PYROWAVE;
-        if (!(modes & chromaMode) || (m_Preferences->enableHdr && !(modes & SCM_PYROWAVE_HDR))) {
+        const int requiredMode = m_Preferences->enableYUV444 ?
+                                     (m_Preferences->enableHdr ? SCM_PYROWAVE_HDR10_444 : SCM_PYROWAVE_444) :
+                                     (m_Preferences->enableHdr ? SCM_PYROWAVE_HDR10 : SCM_PYROWAVE);
+        if (!(modes & requiredMode)) {
             emit displayLaunchError(tr("The host does not support the selected PyroWave color mode. Change the HDR or YUV 4:4:4 setting, check the host's PyroWave support (on Pyroshine, run 'pyroshine healthcheck'), or select another codec."));
             return false;
         }

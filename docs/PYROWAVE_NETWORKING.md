@@ -126,15 +126,22 @@ negotiated record sessions. Legacy length-prefixed payloads are rejected,
 including on reconnect. Automatic codec selection still uses the conventional
 codecs.
 
-HTTP capabilities are translated at setup. Current hosts advertise PyroWave
+HTTP capabilities are translated at setup. PyroWave uses the values upstream
+moonlight-common-c reserves for it: `ServerCodecModeSupport` `0x08000000`
+(4:2:0), `0x10000000` (4:4:4), `0x20000000` (HDR10 4:2:0) and `0x40000000`
+(HDR10 4:4:4), and `bitStreamFormat` 100. Pyroshine up to 0.24 advertises
 4:2:0, 4:4:4 and HDR as `0x10000000`, `0x20000000` and the orthogonal
-`0x40000000`, and Pyrolight announces `bitStreamFormat` 16. Hosts from before
-2026-11 (and Nonary-derived record hosts) advertise only the legacy
+`0x40000000` without `0x08000000`, so Pyrolight reads bits 28–30 that way
+whenever bit 27 is clear and announces `bitStreamFormat` 16. Nonary-derived
+record hosts and Pyroshine with some profile sets advertise only the legacy
 `0x00800000`, `0x01000000` and `0x02000000`, which upstream moonlight-common-c
 now uses for MPEG-2 and H.263+; Pyrolight reads them as PyroWave only when
 DESCRIBE carries PyroWave's attributes, and then announces the legacy
 `bitStreamFormat` 3. On a legacy record host, HDR 4:2:0 uses `0x02000000` and
-HDR 4:4:4 uses `0x04000000`. After setup, decoder and renderer configuration use local chroma,
+HDR 4:4:4 uses `0x04000000`. A host that names a value in DESCRIBE
+(`x-ss-pyrowave.announceFormat:100`, Pyroshine from 0.25) gets that value
+whatever bits it advertises. See common-c's `docs/pyrowave.md`.
+After setup, decoder and renderer configuration use local chroma,
 depth and range values. Nonary-derived hosts leave default sequence-header color
 bits, which are normalized from SDP only in record mode.
 

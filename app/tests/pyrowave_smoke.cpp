@@ -26,8 +26,8 @@ public:
         if (const auto directory = std::getenv("SUNSHINE_TEST_PYROWAVE_OUTPUT")) {
             for (int index = 0; index < 16; ++index) {
                 const auto filename = std::string(directory) + "/" + std::to_string(extent) + "-" +
-                    std::to_string(!!(format & VIDEO_FORMAT_PYROWAVE_HDR)) + "-" +
-                    std::to_string(!!(format & VIDEO_FORMAT_PYROWAVE_444)) + "-" + std::to_string(index) + ".pyro";
+                    std::to_string(!!(format & VIDEO_FORMAT_MASK_PYROWAVE_HDR10)) + "-" +
+                    std::to_string(!!(format & VIDEO_FORMAT_MASK_PYROWAVE_444)) + "-" + std::to_string(index) + ".pyro";
                 std::ifstream stream(filename, std::ios::binary | std::ios::ate);
                 REQUIRE(stream.good());
                 const auto size = stream.tellg(); REQUIRE(size >= 8 && size <= PYROWAVE_MAX_FRAME_BYTES);
@@ -43,11 +43,11 @@ public:
         pyrowave_encoder encoder = nullptr;
         pyrowave_encoder_create_info info {};
         info.device = device; info.width = info.height = extent;
-        const bool c444 = format & VIDEO_FORMAT_PYROWAVE_444;
+        const bool c444 = format & VIDEO_FORMAT_MASK_PYROWAVE_444;
         info.chroma = c444 ? PYROWAVE_CHROMA_SUBSAMPLING_444 : PYROWAVE_CHROMA_SUBSAMPLING_420;
         REQUIRE(pyrowave_encoder_create(&info, &encoder) == PYROWAVE_SUCCESS);
         pyrowave_color_metadata color {};
-        color.color_primaries = color.transfer_function = color.ycbcr_transform = !!(format & VIDEO_FORMAT_PYROWAVE_HDR);
+        color.color_primaries = color.transfer_function = color.ycbcr_transform = !!(format & VIDEO_FORMAT_MASK_PYROWAVE_HDR10);
         REQUIRE(pyrowave_encoder_set_color_metadata(encoder, &color) == PYROWAVE_SUCCESS);
         std::vector<uint8_t> y(extent * extent), c(extent * extent, 128);
         pyrowave_cpu_buffer input {};
@@ -116,8 +116,9 @@ int main(int argc, char **argv) {
     SDL_Window *window = SDL_CreateWindow("PyroWave renderer test", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, 256, 256, SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN);
     if (!window) { fprintf(stderr, "%s\n", SDL_GetError()); return 2; }
     if (!vrrFallbackRestoresFifo(window)) return 1;
-    for (int extent : {64, 128}) for (int chroma : {VIDEO_FORMAT_PYROWAVE, VIDEO_FORMAT_PYROWAVE_444}) for (int hdr : {0, VIDEO_FORMAT_PYROWAVE_HDR}) {
-        if (!PyroWaveDecoderSmokeTest::run(window, chroma | hdr, extent)) return 1;
+    for (int extent : {64, 128}) for (int format : {VIDEO_FORMAT_PYROWAVE, VIDEO_FORMAT_PYROWAVE_444,
+                                                    VIDEO_FORMAT_PYROWAVE_HDR10, VIDEO_FORMAT_PYROWAVE_HDR10_444}) {
+        if (!PyroWaveDecoderSmokeTest::run(window, format, extent)) return 1;
     }
     SDL_DestroyWindow(window); SDL_Quit();
     puts("Shared Vulkan renderer startup/frame/drop/resize/reconnect tests passed");

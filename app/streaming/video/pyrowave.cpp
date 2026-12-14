@@ -179,7 +179,7 @@ bool PyroWaveVideoDecoder::createPlaneTextures(PlaneSet& set)
 {
     auto vk = m_Renderer->getVulkan();
     for (int p = 0; p < 3; p++) {
-        const int shift = p && !(m_Format & VIDEO_FORMAT_PYROWAVE_444) ? 1 : 0;
+        const int shift = p && !(m_Format & VIDEO_FORMAT_MASK_PYROWAVE_444) ? 1 : 0;
         pl_tex_params params {};
         // These are the visible stream dimensions. PyroWave keeps its 32-pixel
         // wavelet alignment internal; exposing aligned extents here would make
@@ -309,8 +309,8 @@ bool PyroWaveVideoDecoder::initialize(PDECODER_PARAMETERS params)
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                 "Native PyroWave Vulkan decoder: %dx%d@%d, %s, %s, %s path; display %d Hz, V-sync %s, frame pacing %s",
                 m_Width, m_Height, params->frameRate,
-                m_Format & VIDEO_FORMAT_PYROWAVE_444 ? "4:4:4" : "4:2:0",
-                m_Format & VIDEO_FORMAT_PYROWAVE_HDR ? "HDR" : "SDR",
+                m_Format & VIDEO_FORMAT_MASK_PYROWAVE_444 ? "4:4:4" : "4:2:0",
+                m_Format & VIDEO_FORMAT_MASK_PYROWAVE_HDR10 ? "HDR" : "SDR",
                 m_FragmentPath ? "fragment" : "compute",
                 StreamUtils::getDisplayRefreshRate(m_Window),
                 params->enableVsync ? "on" : "off",
@@ -363,8 +363,8 @@ void PyroWaveVideoDecoder::updatePerformanceOverlay(const VIDEO_STATS& stats)
     }
 
     char text[2048];
-    const char* chroma = m_Format & VIDEO_FORMAT_PYROWAVE_444 ? " 4:4:4" : " 4:2:0";
-    const char* dynamicRange = m_Format & VIDEO_FORMAT_PYROWAVE_HDR ? " HDR" : " SDR";
+    const char* chroma = m_Format & VIDEO_FORMAT_MASK_PYROWAVE_444 ? " 4:4:4" : " 4:2:0";
+    const char* dynamicRange = m_Format & VIDEO_FORMAT_MASK_PYROWAVE_HDR10 ? " HDR" : " SDR";
     char rtt[64];
     if (stats.lastRtt != 0) {
         std::snprintf(rtt, sizeof(rtt), "%u ms (variance: %u ms)", stats.lastRtt, stats.lastRttVariance);
@@ -492,7 +492,7 @@ int PyroWaveVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
         std::string error;
         auto* data = reinterpret_cast<uint8_t*>(frame.data());
         if (!PyroWaveFraming::parse(data, frameSize, segments, du->pyrowaveCriticalPackets,
-            {m_Width, m_Height, bool(m_Format & VIDEO_FORMAT_PYROWAVE_444)}, parsed, error) ||
+            {m_Width, m_Height, bool(m_Format & VIDEO_FORMAT_MASK_PYROWAVE_444)}, parsed, error) ||
             !parsed.coarseLevelIntact) return DR_OK;
         size_t write = 0;
         for (const auto& span : parsed.spans) {
@@ -506,7 +506,7 @@ int PyroWaveVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
         header = (header & 0xff000000) | parsed.blockRecords;
         for (unsigned i = 0; i < 4; ++i) data[4+i] = uint8_t(header >> (i*8));
         frameSize = write;
-        if (!pyroWaveUnpackRecords(data, frameSize, m_Format & VIDEO_FORMAT_PYROWAVE_HDR)) return DR_OK;
+        if (!pyroWaveUnpackRecords(data, frameSize, m_Format & VIDEO_FORMAT_MASK_PYROWAVE_HDR10)) return DR_OK;
     }
     const uint64_t now = LiGetMicroseconds();
     VIDEO_STATS overlayStats {};
@@ -669,8 +669,8 @@ bool PyroWaveVideoDecoder::decodeToPlanes(const std::vector<uint32_t>& bytes, si
     // Sequence header metadata is used directly; no assumptions about bit depth.
     const uint32_t b = qFromLittleEndian(bytes[1]);
     if (!pyroWaveValidateFrame(reinterpret_cast<const uint8_t*>(bytes.data()), size, m_Width, m_Height,
-                              m_Format & VIDEO_FORMAT_PYROWAVE_444,
-                              m_Format & VIDEO_FORMAT_PYROWAVE_HDR, m_BlockSeen)) return false;
+                              m_Format & VIDEO_FORMAT_MASK_PYROWAVE_444,
+                              m_Format & VIDEO_FORMAT_MASK_PYROWAVE_HDR10, m_BlockSeen)) return false;
     pyrowave_decoder_clear(m_Decoder);
     if (pyrowave_decoder_push_packet(m_Decoder, bytes.data(), size) != PYROWAVE_SUCCESS ||
         !pyrowave_decoder_decode_is_ready(m_Decoder, false)) return false;
@@ -711,7 +711,7 @@ bool PyroWaveVideoDecoder::decodeToPlanes(const std::vector<uint32_t>& bytes, si
     frame.repr = pyroWaveColorRepresentation(b & (1u << 28), b & (1u << 30), b & (1u << 29));
     frame.color.primaries = b & (1u << 27) ? PL_COLOR_PRIM_BT_2020 : PL_COLOR_PRIM_BT_709;
     frame.color.transfer = pyroWaveTransferFunction(b & (1u << 28));
-    if ((m_Format & VIDEO_FORMAT_PYROWAVE_HDR) && m_OverlayAttached) {
+    if ((m_Format & VIDEO_FORMAT_MASK_PYROWAVE_HDR10) && m_OverlayAttached) {
         SS_HDR_METADATA metadata {};
         if (LiGetHdrMetadata(&metadata)) {
             if (metadata.maxDisplayLuminance) {

@@ -84,13 +84,14 @@ public:
             }
         }
 
-        // Current or legacy PyroWave bits (the legacy ones are also MPEG-2 and
+        // PyroWave's bits in any layout (the legacy ones are also MPEG-2 and
         // H.263+, which DESCRIBE tells apart; Pyrolight offers neither).
         const int pyroWaveModes = LiPyroWaveAdvertisedModes(serverCodecModes);
         if (pyroWaveModes & SCM_PYROWAVE) mask |= VIDEO_FORMAT_PYROWAVE;
         if (pyroWaveModes & SCM_PYROWAVE_444) mask |= VIDEO_FORMAT_PYROWAVE_444;
-        if (pyroWaveModes & SCM_PYROWAVE_HDR) mask |= VIDEO_FORMAT_PYROWAVE_HDR;
-        serverCodecModes &= ~(SCM_MASK_PYROWAVE | SCM_MASK_PYROWAVE_LEGACY | SCM_PYROWAVE_RECORD_HDR444);
+        if (pyroWaveModes & SCM_PYROWAVE_HDR10) mask |= VIDEO_FORMAT_PYROWAVE_HDR10;
+        if (pyroWaveModes & SCM_PYROWAVE_HDR10_444) mask |= VIDEO_FORMAT_PYROWAVE_HDR10_444;
+        serverCodecModes &= ~SCM_MASK_PYROWAVE_ANY;
 
         // Make sure nobody forgets to update this for new SCM values
         SDL_assert(serverCodecModes == 0);
