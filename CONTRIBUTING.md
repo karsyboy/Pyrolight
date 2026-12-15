@@ -27,7 +27,7 @@ PyroWave support requires the C API 1.1 that Pyroshine's patch series adds to
 
 | Item | Value |
 | --- | --- |
-| Pyroshine commit | `52b4103bb6e7470f8455b14509bc6511871b28b7` |
+| Pyroshine commit | `c147792c39fce2765444dfba37c2beb38b0a85ae` |
 | C API | `pyrowave-shared` 1.1.0 (checked by `app/app.pro`) |
 | Granite | `53090429539bf3404250d18fe58db971f0907c04`, from `checkout_granite.sh` |
 
@@ -37,7 +37,7 @@ it without the development applications:
 ```sh
 git clone --filter=blob:none --no-checkout https://github.com/karsyboy/pyroshine.git deps/pyroshine
 git -C deps/pyroshine sparse-checkout set vendor/pyrowave
-git -C deps/pyroshine checkout 52b4103bb6e7470f8455b14509bc6511871b28b7
+git -C deps/pyroshine checkout c147792c39fce2765444dfba37c2beb38b0a85ae
 cp -a deps/pyroshine/vendor/pyrowave deps/PyroWave
 (cd deps/PyroWave && ./checkout_granite.sh)
 cmake -S deps/PyroWave -B build/pyrowave \
