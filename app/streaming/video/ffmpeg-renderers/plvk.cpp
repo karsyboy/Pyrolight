@@ -5,6 +5,10 @@
 #include "streaming/streamutils.h"
 #include "utils.h"
 
+#ifdef HAVE_SPLIT_SCREEN
+#include "streaming/splitscreen/splitframeexporter.h"
+#endif
+
 // Implementation in plvk_c.c
 #define PL_LIBAV_IMPLEMENTATION 0
 #include <libplacebo/utils/libav.h>
@@ -145,6 +149,10 @@ PlVkRenderer::PlVkRenderer(AVHWDeviceType hwDeviceType, IFFmpegRenderer *backend
 {
     bool ok;
 
+#ifdef HAVE_SPLIT_SCREEN
+    m_SplitExport = SplitScreen::ChildLink::get() != nullptr;
+#endif
+
     pl_log_params logParams = pl_log_default_params;
     logParams.log_cb = pl_log_cb;
     logParams.log_level = (pl_log_level)qEnvironmentVariableIntValue("PLVK_LOG_LEVEL", &ok);
@@ -180,6 +188,10 @@ PlVkRenderer::~PlVkRenderer()
 
         pl_tex_destroy(m_Vulkan->gpu, &m_VrrTarget);
     }
+
+#ifdef HAVE_SPLIT_SCREEN
+    m_SplitExporter.reset();
+#endif
 
     {
         // Hold DRM master in case the Vulkan implmentation wants to restore DRM state
@@ -349,6 +361,29 @@ bool PlVkRenderer::tryInitializeDevice(VkPhysicalDevice device, VkPhysicalDevice
 #endif
     }
 
+#ifdef HAVE_SPLIT_SCREEN
+    if (m_SplitExport) {
+        // Shared images need the parent's physical device (opaque fds are
+        // only valid between devices with the same UUID).
+        auto link = SplitScreen::ChildLink::get();
+        uint8_t uuid[VK_UUID_SIZE];
+        if (link->hasDeviceUuid() &&
+                (!SplitScreen::getDeviceUuid(m_PlVkInstance->get_proc_addr, m_PlVkInstance->instance, device, uuid) ||
+                 memcmp(uuid, link->deviceUuid(), VK_UUID_SIZE) != 0)) {
+            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                        "Vulkan device '%s' is not the split-screen window's device",
+                        deviceProps->deviceName);
+            return false;
+        }
+        if (!isExtensionSupportedByPhysicalDevice(device, SplitScreen::kSharedImageExtension)) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                        "Vulkan device '%s' does not support %s",
+                        deviceProps->deviceName, SplitScreen::kSharedImageExtension);
+            return false;
+        }
+    }
+    else
+#endif
     if (!isSurfacePresentationSupportedByPhysicalDevice(device)) {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
                     "Vulkan device '%s' does not support presenting on window surface",
@@ -376,6 +411,14 @@ bool PlVkRenderer::tryInitializeDevice(VkPhysicalDevice device, VkPhysicalDevice
     vkParams.get_proc_addr = m_PlVkInstance->get_proc_addr;
     vkParams.surface = m_VkSurface;
     vkParams.device = device;
+
+#ifdef HAVE_SPLIT_SCREEN
+    static const char* const k_SplitExtensions[] = { SplitScreen::kSharedImageExtension };
+    if (m_SplitExport) {
+        vkParams.extensions = k_SplitExtensions;
+        vkParams.num_extensions = 1;
+    }
+#endif
 
     if (m_HwDeviceType == AV_HWDEVICE_TYPE_VULKAN) {
 #if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(60, 26, 100)
@@ -543,7 +586,8 @@ bool PlVkRenderer::initialize(PDECODER_PARAMETERS params)
     POPULATE_FUNCTION(vkGetPhysicalDeviceSurfaceSupportKHR);
     POPULATE_FUNCTION(vkEnumerateDeviceExtensionProperties);
 
-    {
+    // A split-screen child has no surface: it renders for the parent's window
+    if (!m_SplitExport) {
         // Don't let Qt take DRM master from us during SDL_Vulkan_CreateSurface()
         DrmMasterLocker locker;
 
@@ -558,7 +602,7 @@ bool PlVkRenderer::initialize(PDECODER_PARAMETERS params)
 
     // SDL requests VK_KHR_surface plus the window system's surface extension
     for (const char* extension : instanceExtensions) {
-        if (strcmp(extension, VK_KHR_SURFACE_EXTENSION_NAME) != 0 && strstr(extension, "_surface") != nullptr) {
+        if (!m_SplitExport && strcmp(extension, VK_KHR_SURFACE_EXTENSION_NAME) != 0 && strstr(extension, "_surface") != nullptr) {
             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                         "Vulkan presentation surface: %s",
                         extension);
@@ -569,14 +613,19 @@ bool PlVkRenderer::initialize(PDECODER_PARAMETERS params)
     //
     // For HDR streaming, we try to find an HDR-capable Vulkan device first then
     // try another search without the HDR requirement if the first attempt fails.
-    if (!chooseVulkanDevice(params, params->videoFormat & VIDEO_FORMAT_MASK_HDR) &&
-        (!(params->videoFormat & VIDEO_FORMAT_MASK_HDR) || !chooseVulkanDevice(params, false))) {
+    // The split-screen window composites SDR frames; HDR input is tone-mapped
+    bool hdrOutputRequired = (params->videoFormat & VIDEO_FORMAT_MASK_HDR) != 0 && !m_SplitExport;
+    if (!chooseVulkanDevice(params, hdrOutputRequired) &&
+        (!hdrOutputRequired || !chooseVulkanDevice(params, false))) {
         return false;
     }
 
     m_VideoFormat = params->videoFormat;
 
-    if (params->vrr.enabled && params->enableVsync && !params->testOnly) {
+    if (m_SplitExport) {
+        // Frames go to the split-screen window; nothing is presented here
+    }
+    else if (params->vrr.enabled && params->enableVsync && !params->testOnly) {
         chooseVrrPresentMode();
         m_VrrEnabled = true;
     }
@@ -618,7 +667,7 @@ bool PlVkRenderer::initialize(PDECODER_PARAMETERS params)
     }
 
     // Start with a swapchain that is double-buffered for lowest display latency
-    if (!createSwapchain(1)) {
+    if (!m_SplitExport && !createSwapchain(1)) {
         return false;
     }
 
@@ -646,6 +695,17 @@ bool PlVkRenderer::initialize(PDECODER_PARAMETERS params)
     m_EmptyOverlayPart.dst = { 0.0f, 0.0f, 1.0f, 1.0f };
     m_EmptyOverlay.num_parts = 1;
     m_EmptyOverlay.parts = &m_EmptyOverlayPart;
+#endif
+
+#ifdef HAVE_SPLIT_SCREEN
+    if (m_SplitExport && !params->testOnly) {
+        m_SplitExporter = std::make_unique<SplitScreen::FrameExporter>(m_Vulkan, SplitScreen::ChildLink::get());
+        if (!m_SplitExporter->initialize()) {
+            return false;
+        }
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Vulkan renderer is exporting frames to the split-screen window");
+    }
 #endif
 
     // We only need an hwaccel device context if we're going to act as the backend renderer too
@@ -989,6 +1049,11 @@ void PlVkRenderer::waitToRender()
         return;
     }
 
+    if (m_SplitExport) {
+        // No swapchain to wait for; frames are exported as they arrive
+        return;
+    }
+
     // If a swapchain (re)creation failed, m_Swapchain is NULL. We can't render
     // or resize it, and a device reset has already been requested, so skip this
     // frame and let the main thread recreate the renderer.
@@ -1061,6 +1126,16 @@ void PlVkRenderer::cleanupRenderContext()
 void PlVkRenderer::renderFrame(AVFrame *frame)
 {
     pl_frame mappedFrame;
+
+#ifdef HAVE_SPLIT_SCREEN
+    if (m_SplitExport) {
+        if (mapAvFrameToPlacebo(frame, &mappedFrame)) {
+            exportSplitFrame(mappedFrame);
+            unmapAvFrameFromPlacebo(frame, &mappedFrame);
+        }
+        return;
+    }
+#endif
 
     // If waitToRender() failed to get the next swapchain frame, skip
     // rendering this frame. It probably means the window is occluded.
@@ -1227,6 +1302,13 @@ void PlVkRenderer::noteVrrRenderResult(bool rendered)
 
 void PlVkRenderer::renderPlaceboFrame(pl_frame& mappedFrame)
 {
+#ifdef HAVE_SPLIT_SCREEN
+    if (m_SplitExport) {
+        exportSplitFrame(mappedFrame);
+        return;
+    }
+#endif
+
     pl_frame targetFrame;
     if (!m_HasPendingSwapchainFrame) return;
 
@@ -1284,6 +1366,27 @@ void PlVkRenderer::renderPlaceboFrame(pl_frame& mappedFrame)
     pl_swapchain_swap_buffers(m_Swapchain);
 #endif
 }
+
+#ifdef HAVE_SPLIT_SCREEN
+bool PlVkRenderer::exportSplitFrame(pl_frame& mappedFrame)
+{
+    if (!m_SplitExporter) {
+        return false;
+    }
+
+    // Export the visible frame at its own size; the parent scales it
+    int width = (int)SDL_lroundf(SDL_fabsf(mappedFrame.crop.x1 - mappedFrame.crop.x0));
+    int height = (int)SDL_lroundf(SDL_fabsf(mappedFrame.crop.y1 - mappedFrame.crop.y0));
+    if ((width <= 0 || height <= 0) && mappedFrame.num_planes > 0 && mappedFrame.planes[0].texture) {
+        width = mappedFrame.planes[0].texture->params.w;
+        height = mappedFrame.planes[0].texture->params.h;
+    }
+
+    return m_SplitExporter->exportFrame(width, height, [&](pl_frame& target) {
+        return drawFrame(mappedFrame, target);
+    });
+}
+#endif
 
 void PlVkRenderer::chooseVrrPresentMode()
 {
@@ -1755,6 +1858,11 @@ void PlVkRenderer::notifyOverlayUpdated(Overlay::OverlayType type)
 
 bool PlVkRenderer::notifyWindowChanged(PWINDOW_STATE_CHANGE_INFO info)
 {
+    if (m_SplitExport) {
+        // The hidden window's state never affects exported frames
+        return true;
+    }
+
     // We can transparently handle size and display changes
     return !(info->stateChangeFlags & ~(WINDOW_STATE_CHANGE_SIZE | WINDOW_STATE_CHANGE_DISPLAY));
 }

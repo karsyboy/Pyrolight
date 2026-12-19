@@ -325,6 +325,24 @@ ApplicationWindow {
             }
 
             NavigableToolButton {
+                id: splitScreenButton
+                visible: splitScreenSupported && stackView.currentItem instanceof PcView
+
+                iconSource: "qrc:/res/split_screen.svg"
+
+                ToolTip.delay: 1000
+                ToolTip.timeout: 3000
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Split screen")
+
+                onClicked: stackView.push("qrc:/gui/SplitScreenView.qml")
+
+                Keys.onDownPressed: {
+                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
+                }
+            }
+
+            NavigableToolButton {
                 property string browserUrl: ""
 
                 id: updateButton

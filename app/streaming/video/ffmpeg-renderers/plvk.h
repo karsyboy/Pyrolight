@@ -11,6 +11,11 @@
 #include <libplacebo/renderer.h>
 #include <libplacebo/vulkan.h>
 
+#ifdef HAVE_SPLIT_SCREEN
+#include <memory>
+namespace SplitScreen { class FrameExporter; }
+#endif
+
 #ifdef Q_OS_DARWIN
 #include <memory>
 
@@ -120,6 +125,14 @@ private:
     bool isPresentModeSupportedByPhysicalDevice(VkPhysicalDevice device, VkPresentModeKHR presentMode);
     bool isColorSpaceSupportedByPhysicalDevice(VkPhysicalDevice device, VkColorSpaceKHR colorSpace);
     bool isSurfacePresentationSupportedByPhysicalDevice(VkPhysicalDevice device);
+
+#ifdef HAVE_SPLIT_SCREEN
+    // In a split-screen child, frames go to shared images for the parent's
+    // window instead of a swapchain (no surface, no presentation).
+    bool exportSplitFrame(pl_frame& mappedFrame);
+    std::unique_ptr<SplitScreen::FrameExporter> m_SplitExporter;
+#endif
+    bool m_SplitExport = false;
 
     // The backend renderer if we're frontend-only
     IFFmpegRenderer* m_Backend;

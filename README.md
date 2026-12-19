@@ -30,6 +30,8 @@ from your Steam library.
   [controller support and limits](docs/NATIVE_CONTROLLERS.md).
 - Native Wayland on Linux, with automatic fallback to X11/XWayland; see
   [Linux display backends](docs/LINUX_DISPLAY.md).
+- [Split screen](#split-screen) on Linux: two players stream two different
+  PCs side by side or top and bottom in one window.
 
 PyroWave is an intra-only wavelet codec designed for high-bandwidth local
 networks. Select it explicitly in Settings; it is never selected automatically.
@@ -167,6 +169,25 @@ On a Pyroshine host, games and apps in Game Mode use the microphone as their
 default input; in Desktop Mode select **Pyroshine client microphone** as the
 input.
 
+## Split screen
+
+On Linux, two players can stream two different PCs at once, each on half of the
+screen. Both PCs must already be paired.
+
+1. Click the split-screen button in the toolbar.
+2. Choose **Side by side** or **Top and bottom**. Each player presses left or
+   right (up or down for top and bottom) on their controller's d-pad to move it
+   to their side. Keyboard and mouse can be moved to one side with the arrow
+   buttons or keys. Press **A** or **Next**.
+3. Choose a PC and an app for each side and press **Start**.
+
+Each side streams at your streaming resolution cut in half, for example
+960x1080 per side for 1920x1080 side by side. Each player ends their own stream
+with Start+Select+L1+R1; Ctrl+Alt+Shift+Q ends both. `pyrolight splitscreen`
+starts a split-screen session from the command line or a Steam shortcut. Split
+screen needs the Vulkan renderer and is SDR only, without VRR; see
+[split screen](docs/SPLIT_SCREEN.md) for details and limits.
+
 ## Streaming profiles
 
 Use the **Streaming Profile** section of Settings to create, duplicate, rename,
@@ -215,6 +236,7 @@ from a terminal and capture its output.
 - [PyroWave network tuning and calibration](docs/PYROWAVE_NETWORKING.md)
 - [Native controllers](docs/NATIVE_CONTROLLERS.md)
 - [Linux display backends and AppImage packaging](docs/LINUX_DISPLAY.md)
+- [Split screen](docs/SPLIT_SCREEN.md)
 - [Linux distribution packages](docs/LINUX_PACKAGES.md)
 - [Client integration (PyroDeck)](docs/CLIENT_INTEGRATION.md)
 - [PyroWave integration architecture](docs/PYROWAVE.md)

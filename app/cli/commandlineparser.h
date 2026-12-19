@@ -15,6 +15,7 @@ public:
         QuitRequested,
         PairRequested,
         ListRequested,
+        SplitScreenRequested,
     };
 
     GlobalCommandLineParser();
@@ -110,4 +111,31 @@ private:
     int m_ArtworkId = 0;
     QString m_NetworkAction;
     bool m_Verbose;
+};
+
+class SplitScreenCommandLineParser
+{
+public:
+    void parse(const QStringList &args);
+
+    QString getHost(int side) const { return m_Hosts[side]; }
+    QString getAppName(int side) const { return m_Apps[side]; }
+    // 0: side by side, 1: top and bottom
+    int layout() const { return m_Layout; }
+    // The side keyboard and mouse control, or -1
+    int keyboardMouseSide() const { return m_KeyboardMouseSide; }
+    // The streaming resolution to cut in half, or 0x0 for the saved setting
+    int width() const { return m_Width; }
+    int height() const { return m_Height; }
+    // Options passed through to each side's stream
+    QStringList streamArguments() const { return m_StreamArguments; }
+
+private:
+    QString m_Hosts[2];
+    QString m_Apps[2];
+    int m_Layout = 0;
+    int m_KeyboardMouseSide = -1;
+    int m_Width = 0;
+    int m_Height = 0;
+    QStringList m_StreamArguments;
 };

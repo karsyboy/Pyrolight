@@ -43,6 +43,7 @@ Related repositories:
 | `app/backend/networkbuffers.*`, `pyrowavecalibrator.*`, `pyrowavebandwidth.h`, `udpprobe*.{h,cpp}`, `nvhttp.cpp` | Receive-buffer diagnostics/remediation, bandwidth calibration (Pyroshine UDP protocol, HTTPS probe fallback) |
 | `app/gui/SettingsView.qml` | Settings UI, including profiles, PyroWave and network tools |
 | `app/gui/sdlgamepadkeynavigation.*` | Qt menu controller navigation, shared Gamescope ownership and held-control rearming |
+| `app/streaming/splitscreen/`, `app/gui/splitscreenmanager.*`, `app/gui/SplitScreenView.qml` | Split screen (Linux): one child stream process per side, shared Vulkan images, parent compositor and input forwarding |
 | `app/displaybackend.*` | Linux display backend policy: Qt platform preference, SDL driver matching, Settings diagnostic |
 | `app/cli/commandlineparser.cpp`, `settingsapi.*` | CLI options, stable-ID launch and same-user settings IPC; contract in `docs/CLIENT_INTEGRATION.md` |
 | `moonlight-common-c/moonlight-common-c/` | Submodule fork: RTSP/SDP, RTP/FEC reassembly, PyroWave dialects, controller protocol |
@@ -66,6 +67,7 @@ Everything else under `app/` is upstream Moonlight code.
 | VRR presentation, timing controller, `clientVrrRequested` | `docs/VRR.md` |
 | Dialects, receive buffers, calibration | `docs/PYROWAVE_NETWORKING.md` |
 | Linux Wayland/X11 selection, AppImage graphics-stack packaging | `docs/LINUX_DISPLAY.md` |
+| Split screen: child processes, shared images, input routing, `splitscreen` CLI | `docs/SPLIT_SCREEN.md` |
 | Linux distribution packages, dependencies, icon name | `docs/LINUX_PACKAGES.md` |
 | Common-c protocol extension | `moonlight-common-c/moonlight-common-c/docs/pyrowave.md` |
 | Audio quality request (`x-moonshine-audio.quality`) | `moonlight-common-c/moonlight-common-c/docs/audio-quality.md` |
@@ -104,6 +106,10 @@ Everything else under `app/` is upstream Moonlight code.
   runtime and license in every release asset.
 - A build without `CONFIG+=enable-pyrowave` must still compile and run the
   standard codecs.
+- **Split screen** keeps each stream in its own process (common-c is
+  process-global), shares frames only through `PlVkRenderer` on the
+  compositor's physical device, and opens each gamepad only in its side's
+  process; children never outlive the parent.
 - **Linux display backends**: Qt chooses the platform (native Wayland preferred,
   `xcb` fallback) and SDL always follows it; both are built into the AppImage.
   libwayland and libva are host graphics-stack libraries, never bundled in

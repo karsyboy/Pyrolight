@@ -7,6 +7,10 @@
 #include "gamepadidentity.h"
 #include "gamepadfeedback.h"
 
+#ifdef HAVE_SPLIT_SCREEN
+#include "streaming/splitscreen/splitchild.h"
+#endif
+
 #include <QtMath>
 
 #include <algorithm>
@@ -575,6 +579,20 @@ void SdlInputHandler::handleJoystickBatteryEvent(SDL_JoyBatteryEvent* event)
 
 #endif
 
+// In split screen each gamepad belongs to one side. The other side's process
+// never opens it, so it cannot change its lights, rumble or HIDAPI state.
+static bool isOtherSplitScreenSidesGamepad(int deviceIndex)
+{
+#if defined(HAVE_SPLIT_SCREEN) && SDL_VERSION_ATLEAST(2, 24, 0)
+    if (auto link = SplitScreen::ChildLink::get()) {
+        return !link->isGamepadAllowed(SDL_JoystickPathForIndex(deviceIndex));
+    }
+#else
+    Q_UNUSED(deviceIndex);
+#endif
+    return false;
+}
+
 void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* event)
 {
     GamepadState* state;
@@ -586,6 +604,14 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
         const char* mapping;
         char guidStr[33];
         uint32_t hapticCaps;
+
+        if (isOtherSplitScreenSidesGamepad(event->which)) {
+            const char* otherName = SDL_GameControllerNameForIndex(event->which);
+            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                        "Skipping gamepad assigned to the other split-screen side: %s",
+                        otherName ? otherName : "<null>");
+            return;
+        }
 
         controller = SDL_GameControllerOpen(event->which);
         if (controller == NULL) {
@@ -1147,7 +1173,7 @@ int SdlInputHandler::getAttachedGamepadMask()
     count = mask = 0;
     int numJoysticks = SDL_NumJoysticks();
     for (int i = 0; i < numJoysticks; i++) {
-        if (SDL_IsGameController(i)) {
+        if (SDL_IsGameController(i) && !isOtherSplitScreenSidesGamepad(i)) {
             char guidStr[33];
             SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(i),
                                       guidStr, sizeof(guidStr));

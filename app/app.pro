@@ -387,6 +387,32 @@ libplacebo {
     macx {
         SOURCES += streaming/video/ffmpeg-renderers/plvk_objc.mm
     }
+
+    # Split screen: one child process per stream, composited with Vulkan
+    linux {
+        message(Split screen enabled)
+
+        DEFINES += HAVE_SPLIT_SCREEN
+        SOURCES += \
+            gui/splitscreenmanager.cpp \
+            streaming/splitscreen/splitchild.cpp \
+            streaming/splitscreen/splitchildmain.cpp \
+            streaming/splitscreen/splitcompositor.cpp \
+            streaming/splitscreen/splitframeexporter.cpp \
+            streaming/splitscreen/splitprotocol.cpp \
+            streaming/splitscreen/splitsessionhost.cpp \
+            streaming/splitscreen/splitsharedimage.cpp
+        HEADERS += \
+            gui/splitscreenmanager.h \
+            streaming/splitscreen/splitchild.h \
+            streaming/splitscreen/splitchildmain.h \
+            streaming/splitscreen/splitcompositor.h \
+            streaming/splitscreen/splitframeexporter.h \
+            streaming/splitscreen/splitlayout.h \
+            streaming/splitscreen/splitprotocol.h \
+            streaming/splitscreen/splitsessionhost.h \
+            streaming/splitscreen/splitsharedimage.h
+    }
 }
 config_EGL {
     message(EGL renderer selected)

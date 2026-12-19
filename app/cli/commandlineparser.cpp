@@ -165,6 +165,7 @@ GlobalCommandLineParser::ParseResult GlobalCommandLineParser::parse(const QStrin
         "  quit            Quit the currently running app\n"
         "  stream          Start streaming an app\n"
         "  pair            Pair a new host\n"
+        "  splitscreen     Stream two hosts side by side (Linux)\n"
         "  settings        Read or transact Pyrolight settings as JSON\n"
         "\n"
         "See 'pyrolight <action> --help' for help of specific action."
@@ -197,6 +198,8 @@ GlobalCommandLineParser::ParseResult GlobalCommandLineParser::parse(const QStrin
                 return PairRequested;
             } else if (action == "list") {
                 return ListRequested;
+            } else if (action == "splitscreen") {
+                return SplitScreenRequested;
             }
         }
 
@@ -685,4 +688,62 @@ bool ListCommandLineParser::isPrintJSON() const
 bool ListCommandLineParser::isVerbose() const
 {
     return m_Verbose;
+}
+
+void SplitScreenCommandLineParser::parse(const QStringList &args)
+{
+    CommandLineParser parser;
+    parser.setupCommonOptions();
+    parser.setApplicationDescription(
+        "\n"
+        "Streams two hosts at once, each on its own half of one window.\n"
+        "Each side streams at the configured resolution cut in half.\n"
+        "Gamepads are assigned in the order they were connected: the first\n"
+        "controls the first side, the second the second side, and so on."
+    );
+    parser.addPositionalArgument("splitscreen", "stream two hosts");
+    parser.addPositionalArgument("host1", "First (left or top) host name, UUID, or IP address", "<host1>");
+    parser.addPositionalArgument("app1", "First host's app name", "<app1>");
+    parser.addPositionalArgument("host2", "Second (right or bottom) host name, UUID, or IP address", "<host2>");
+    parser.addPositionalArgument("app2", "Second host's app name", "<app2>");
+    parser.addChoiceOption("layout", "layout", {"side-by-side", "top-bottom"});
+    parser.addChoiceOption("keyboard-mouse", "the side keyboard and mouse control", {"first", "second", "none"});
+    parser.addValueOption("resolution", "the <width>x<height> streaming resolution (each side gets half)");
+    parser.addValueOption("fps", "FPS");
+    parser.addValueOption("bitrate", "the bitrate in Kbps of each side");
+    parser.addValueOption("video-codec", "the video codec (as for 'stream')");
+
+    if (!parser.parse(args)) {
+        parser.showError(parser.errorText());
+    }
+    parser.handleUnknownOptions();
+    parser.handleHelpAndVersionOptions();
+
+    auto posArgs = parser.positionalArguments();
+    if (posArgs.length() < 5) {
+        parser.showError("Two hosts and two apps are required");
+    }
+    m_Hosts[0] = posArgs.at(1);
+    m_Apps[0] = posArgs.at(2);
+    m_Hosts[1] = posArgs.at(3);
+    m_Apps[1] = posArgs.at(4);
+
+    if (parser.isSet("layout")) {
+        m_Layout = parser.getChoiceOptionValue("layout").compare("top-bottom", Qt::CaseInsensitive) == 0 ? 1 : 0;
+    }
+    if (parser.isSet("keyboard-mouse")) {
+        const QString side = parser.getChoiceOptionValue("keyboard-mouse").toLower();
+        m_KeyboardMouseSide = side == "first" ? 0 : side == "second" ? 1 : -1;
+    }
+    if (parser.isSet("resolution")) {
+        auto resolution = parser.getResolutionOptionValue("resolution");
+        m_Width = resolution.first;
+        m_Height = resolution.second;
+    }
+    // Validated by each side's 'stream' parser
+    for (const char* name : { "fps", "bitrate", "video-codec" }) {
+        if (parser.isSet(name)) {
+            m_StreamArguments << QString("--%1").arg(name) << parser.value(name);
+        }
+    }
 }

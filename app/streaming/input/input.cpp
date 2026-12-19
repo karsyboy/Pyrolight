@@ -5,6 +5,10 @@
 #include "path.h"
 #include "utils.h"
 
+#ifdef HAVE_SPLIT_SCREEN
+#include "streaming/splitscreen/splitchild.h"
+#endif
+
 #include <QtGlobal>
 #include <QGuiApplication>
 
@@ -346,6 +350,14 @@ void SdlInputHandler::notifyFocusGained()
 
 bool SdlInputHandler::isCaptureActive()
 {
+#ifdef HAVE_SPLIT_SCREEN
+    // The split-screen parent captures the mouse in its window and forwards
+    // input only while it does
+    if (auto link = SplitScreen::ChildLink::get()) {
+        return link->captureActive();
+    }
+#endif
+
     if (SDL_GetRelativeMouseMode()) {
         return true;
     }
@@ -407,6 +419,13 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
 
 void SdlInputHandler::setCaptureActive(bool active)
 {
+#ifdef HAVE_SPLIT_SCREEN
+    if (SplitScreen::ChildLink::get()) {
+        // Capture belongs to the parent's window, not our hidden one
+        return;
+    }
+#endif
+
     if (active) {
         // If we're in relative mode, try to activate SDL's relative mouse mode
         if (m_AbsoluteMouseMode || SDL_SetRelativeMouseMode(SDL_TRUE) < 0) {

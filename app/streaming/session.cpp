@@ -5,6 +5,10 @@
 #include "streaming/video/ffmpeg-renderers/pacer/vrr/vrrtypes.h"
 #include "backend/richpresencemanager.h"
 
+#ifdef HAVE_SPLIT_SCREEN
+#include "streaming/splitscreen/splitchild.h"
+#endif
+
 #include <Limelight.h>
 #include "SDL_compat.h"
 #include "utils.h"
@@ -1430,9 +1434,8 @@ int Session::streamDisplayIndex()
         SDL_assert(displayIndex >= 0);
     }
     // Create our window on the same display that Qt's UI
-    // was being displayed on.
+    // was being displayed on. A split-screen child has no Qt window.
     else {
-        Q_ASSERT(m_QtWindow != nullptr);
         if (m_QtWindow != nullptr) {
             QScreen* screen = m_QtWindow->screen();
             if (screen != nullptr) {
@@ -2178,6 +2181,14 @@ void Session::exec()
     std::string windowName = QString(m_Computer->name + " - Pyrolight").toStdString();
 #endif
 
+#ifdef HAVE_SPLIT_SCREEN
+    // A split-screen child never shows its window: the parent displays its
+    // frames and forwards its input and focus as events for this window.
+    if (SplitScreen::ChildLink::get()) {
+        defaultWindowFlags |= SDL_WINDOW_HIDDEN;
+    }
+#endif
+
     m_Window = SDL_CreateWindow(windowName.c_str(),
                                 x,
                                 y,
@@ -2210,6 +2221,13 @@ void Session::exec()
     }
 
     m_InputHandler->setWindow(m_Window);
+
+#ifdef HAVE_SPLIT_SCREEN
+    if (auto link = SplitScreen::ChildLink::get()) {
+        // Reports the window shown (creating the decoder) and the parent's focus
+        link->attachWindow(m_Window);
+    }
+#endif
 
     QSvgRenderer svgIconRenderer(QString(":/res/moonlight.svg"));
     QImage svgImage(ICON_SIZE, ICON_SIZE, QImage::Format_RGBA8888);
@@ -2747,6 +2765,12 @@ DispatchDeferredCleanup:
         }
 #endif
     }
+
+#ifdef HAVE_SPLIT_SCREEN
+    if (auto link = SplitScreen::ChildLink::get()) {
+        link->detachWindow();
+    }
+#endif
 
     // This must be called after the decoder is deleted, because
     // the renderer may want to interact with the window

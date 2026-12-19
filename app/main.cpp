@@ -59,6 +59,12 @@
 #include "cli/listapps.h"
 #include "cli/quitstream.h"
 #include "cli/startstream.h"
+#ifdef HAVE_SPLIT_SCREEN
+#include "streaming/splitscreen/splitchild.h"
+#include "streaming/splitscreen/splitchildmain.h"
+#include "gui/splitscreenmanager.h"
+#include "streaming/splitscreen/splitsessionhost.h"
+#endif
 #include "cli/settingsapi.h"
 #include "cli/pair.h"
 #include "cli/commandlineparser.h"
@@ -99,6 +105,8 @@ static QTextStream s_LoggerStream(stderr);
 static QThreadPool s_LoggerThread;
 static QMutex s_SyncLoggerMutex;
 static bool s_SuppressVerboseOutput;
+// Split-screen children share the parent's stderr; tag their lines
+static QString s_LogPrefix;
 static QRegularExpression k_RikeyRegex("&rikey=\\w+");
 static QRegularExpression k_RikeyIdRegex("&rikeyid=[\\d-]+");
 static QRegularExpression k_ClientCertRegex("&clientcert=\\w+");
@@ -157,6 +165,10 @@ void logToLoggerStream(QString& message)
     message.replace(k_RikeyRegex, "&rikey=REDACTED");
     message.replace(k_RikeyIdRegex, "&rikeyid=REDACTED");
     message.replace(k_ClientCertRegex, "&clientcert=REDACTED");
+
+    if (!s_LogPrefix.isEmpty()) {
+        message.prepend(s_LogPrefix);
+    }
 
 #ifdef LOG_TO_FILE
     auto oldLogSize = s_LogBytesWritten.fetchAndAddRelaxed(message.size());
@@ -393,6 +405,22 @@ int SDLCALL signalHandlerThread(void* data)
         switch (sig) {
         case SIGINT:
         case SIGTERM:
+#ifdef HAVE_SPLIT_SCREEN
+            // A split-screen session ends both streams on an SDL quit event
+            if (SplitScreen::SessionHost::isActive()) {
+                if (requestedQuit) {
+                    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Exiting immediately on second signal");
+                    _Exit(1);
+                }
+                SDL_Event event = {};
+                event.type = SDL_QUIT;
+                event.quit.timestamp = SDL_GetTicks();
+                SDL_PushEvent(&event);
+                requestedQuit = true;
+                break;
+            }
+#endif
+
             // Check if we have an active streaming session
             session = Session::get();
             if (session != nullptr) {
@@ -506,7 +534,8 @@ int main(int argc, char *argv[])
         if (action.isEmpty() && (arg.compare("list", Qt::CaseInsensitive) == 0 ||
             arg.compare("stream", Qt::CaseInsensitive) == 0 ||
             arg.compare("quit", Qt::CaseInsensitive) == 0 ||
-            arg.compare("pair", Qt::CaseInsensitive) == 0)) {
+            arg.compare("pair", Qt::CaseInsensitive) == 0 ||
+            arg.compare("splitscreen", Qt::CaseInsensitive) == 0)) {
             action = arg.toLower();
         }
     }
@@ -537,6 +566,9 @@ int main(int argc, char *argv[])
             break;
         case GlobalCommandLineParser::PairRequested:
             PairCommandLineParser().parse(app.arguments());
+            break;
+        case GlobalCommandLineParser::SplitScreenRequested:
+            SplitScreenCommandLineParser().parse(app.arguments());
             break;
         case GlobalCommandLineParser::NormalStartRequested:
             break;
@@ -579,6 +611,10 @@ int main(int argc, char *argv[])
         }
     }
 #endif
+
+    if (qEnvironmentVariableIsSet("PYROLIGHT_SPLIT_SIDE")) {
+        s_LogPrefix = QString("[split%1] ").arg(qEnvironmentVariableIntValue("PYROLIGHT_SPLIT_SIDE"));
+    }
 
     // Serialize log messages on a single thread
     s_LoggerThread.setMaxThreadCount(1);
@@ -1078,6 +1114,13 @@ int main(int argc, char *argv[])
                                                    [](QQmlEngine* qmlEngine, QJSEngine*) -> QObject* {
                                                        return StreamingPreferences::get(qmlEngine);
                                                    });
+#ifdef HAVE_SPLIT_SCREEN
+    qmlRegisterSingletonType<SplitScreenManager>("SplitScreenManager", 1, 0,
+                                                 "SplitScreenManager",
+                                                 [](QQmlEngine* qmlEngine, QJSEngine*) -> QObject* {
+                                                     return new SplitScreenManager(StreamingPreferences::get(qmlEngine));
+                                                 });
+#endif
 
     // Create the identity manager on the main thread
     IdentityManager::get();
@@ -1125,6 +1168,21 @@ int main(int argc, char *argv[])
             QString host    = streamParser.getHost();
             QString appName = streamParser.getAppName();
             auto launcher   = new CliStartStream::Launcher(host, appName, preferences, &app, streamParser.getAppId(), streamParser.terminateAppId());
+#ifdef HAVE_SPLIT_SCREEN
+            QString splitError;
+            if (!SplitScreen::ChildLink::initializeFromEnvironment(splitError)) {
+                qCritical() << "Split screen:" << splitError;
+                return 1;
+            }
+            if (SplitScreen::ChildLink::get()) {
+                // One side of a split-screen session: no Qt window, the
+                // parent shows this stream and its status
+                SplitScreen::applyChildPreferences(preferences);
+                SplitScreen::startChildStream(launcher);
+                hasGUI = false;
+                break;
+            }
+#endif
             if (streamParser.integrationEvents()) {
                 auto event = [](const QString& state, const QString& error = QString()) {
                     const QJsonObject value{{"schema", 1}, {"state", state}, {"error", error}};
@@ -1207,11 +1265,36 @@ int main(int argc, char *argv[])
             hasGUI = false;
             break;
         }
+    case GlobalCommandLineParser::SplitScreenRequested:
+        {
+            SplitScreenCommandLineParser splitParser;
+            splitParser.parse(app.arguments());
+#ifdef HAVE_SPLIT_SCREEN
+            SplitScreen::SessionConfig config = SplitScreenManager::configFromCommandLine(splitParser, StreamingPreferences::get());
+            QTimer::singleShot(0, &app, [config] {
+                const QString error = SplitScreen::SessionHost(config).run();
+                if (!error.isEmpty()) {
+                    fprintf(stderr, "%s\n", qPrintable(error));
+                }
+                QCoreApplication::exit(error.isEmpty() ? 0 : 1);
+            });
+            hasGUI = false;
+            break;
+#else
+            fprintf(stderr, "Split screen is not supported on this platform\n");
+            return 1;
+#endif
+        }
     }
 
     if (hasGUI) {
         engine.rootContext()->setContextProperty("initialView", initialView);
         engine.rootContext()->setContextProperty("isGuiLaunch", commandLineParserResult == GlobalCommandLineParser::NormalStartRequested);
+#ifdef HAVE_SPLIT_SCREEN
+        engine.rootContext()->setContextProperty("splitScreenSupported", true);
+#else
+        engine.rootContext()->setContextProperty("splitScreenSupported", false);
+#endif
 
         // Load the main.qml file
         engine.load(QUrl(QStringLiteral("qrc:/gui/main.qml")));
@@ -1224,6 +1307,10 @@ int main(int argc, char *argv[])
     // Give worker tasks time to properly exit. Fixes PendingQuitTask
     // sometimes freezing and blocking process exit.
     QThreadPool::globalInstance()->waitForDone(30000);
+
+#ifdef HAVE_SPLIT_SCREEN
+    SplitScreen::ChildLink::shutdown();
+#endif
 
     // Restore the default logger for all libraries before shutting down ours
 #if SDL_VERSION_ATLEAST(3, 0, 0)

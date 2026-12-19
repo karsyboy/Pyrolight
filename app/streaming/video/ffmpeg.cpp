@@ -55,8 +55,21 @@ extern "C" {
 #include "ffmpeg-renderers/plvk.h"
 #endif
 
+#ifdef HAVE_SPLIT_SCREEN
+#include "streaming/splitscreen/splitchild.h"
+#endif
+
 // This is gross but it allows us to use sizeof()
 #include "ffmpeg_videosamples.cpp"
+
+static bool isSplitScreenChild()
+{
+#ifdef HAVE_SPLIT_SCREEN
+    return SplitScreen::ChildLink::get() != nullptr;
+#else
+    return false;
+#endif
+}
 
 #define MAX_DECODER_PASS 2
 
@@ -419,7 +432,9 @@ bool FFmpegVideoDecoder::createFrontendRenderer(PDECODER_PARAMETERS params, bool
 #ifdef HAVE_LIBPLACEBO_VULKAN
             // VRR presentation is implemented by the Vulkan renderer; probes
             // for a VRR session use it too so negotiated color matches.
-            if (qgetenv("PREFER_VULKAN") == "1" || params->vrr.enabled || params->vrr.preferRenderer) {
+            // A split-screen child can only render through it.
+            if (qgetenv("PREFER_VULKAN") == "1" || params->vrr.enabled || params->vrr.preferRenderer ||
+                    isSplitScreenChild()) {
                 m_FrontendRenderer = new PlVkRenderer(AV_HWDEVICE_TYPE_NONE, m_BackendRenderer);
                 if (initializeRendererInternal(m_FrontendRenderer, params)) {
                     return true;
@@ -495,6 +510,14 @@ bool FFmpegVideoDecoder::completeInitialization(const AVCodec* decoder, enum AVP
 
     // Create the frontend renderer based on the capabilities of the backend renderer
     if (!createFrontendRenderer(params, useAlternateFrontend)) {
+        return false;
+    }
+
+    // A split-screen child shares its frames through the Vulkan renderer; any
+    // other frontend would draw into a window nobody sees.
+    if (isSplitScreenChild() && m_FrontendRenderer->getRendererType() != IFFmpegRenderer::RendererType::Vulkan) {
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Skipping a non-Vulkan renderer for the split-screen stream");
         return false;
     }
 
