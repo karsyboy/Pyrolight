@@ -1,4 +1,5 @@
 #include "settings/streamingpreferences.h"
+#include "cli/commandlineparser.h"
 
 #include <QCoreApplication>
 #include <QJsonArray>
@@ -434,6 +435,36 @@ private slots:
         m_Preferences->save();
         m_Preferences->reload();
         QCOMPARE(m_Preferences->fps, 120);
+    }
+
+    void splitScreenBitrateFollowsProfileAndOverrides()
+    {
+        const QStringList arguments{"pyrolight", "stream", "host", "app", "--resolution", "960x1080"};
+        StreamCommandLineParser parser;
+        m_Preferences->fps = 60;
+        m_Preferences->autoAdjustBitrate = true;
+        m_Preferences->videoCodecConfig = StreamingPreferences::VCC_FORCE_PYROWAVE;
+        m_Preferences->enableHdr = true; // Split screen is always SDR.
+        parser.parse(arguments, m_Preferences, true);
+        QCOMPARE(m_Preferences->bitrateKbps, 24000);
+
+        parser.parse(arguments + QStringList{"--fps", "120"}, m_Preferences, true);
+        QCOMPARE(m_Preferences->bitrateKbps, 48000);
+
+        parser.parse(arguments + QStringList{"--fps", "60", "--video-codec", "H.264"}, m_Preferences, true);
+        QCOMPARE(m_Preferences->bitrateKbps, 11000);
+
+        m_Preferences->autoAdjustBitrate = false;
+        m_Preferences->bitrateKbps = 35000;
+        parser.parse(arguments + QStringList{"--fps", "120"}, m_Preferences, true);
+        QCOMPARE(m_Preferences->bitrateKbps, 35000);
+
+        parser.parse(arguments + QStringList{"--bitrate", "42000"}, m_Preferences, true);
+        QCOMPARE(m_Preferences->bitrateKbps, 42000);
+
+        // Ordinary stream CLI resolution overrides retain their existing behavior.
+        parser.parse(arguments + QStringList{"--fps", "60"}, m_Preferences);
+        QCOMPARE(m_Preferences->bitrateKbps, 11000);
     }
 
 private:

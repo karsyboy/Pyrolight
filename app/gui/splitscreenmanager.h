@@ -49,6 +49,8 @@ public:
     Q_INVOKABLE QVariantList profiles() const;
     // What a side streams with this profile, e.g. "960x1080 · 60 FPS · HEVC"
     Q_INVOKABLE QString profileSummary(const QString& profileId, int layout) const;
+    // Requested video bitrate at the side's actual resolution (kbps, automatic).
+    Q_INVOKABLE QVariantMap profileBitrate(const QString& profileId, int layout) const;
 
     // The choices made for a side last time (or sensible defaults)
     Q_INVOKABLE QString lastHost(int side) const;

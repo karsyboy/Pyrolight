@@ -8,6 +8,7 @@ INCLUDEPATH += ..
 
 SOURCES += \
     streamingpreferences_test.cpp \
+    ../cli/commandlineparser.cpp \
     ../settings/streamingpreferences.cpp \
     ../streaming/vrrratepolicy.cpp
 

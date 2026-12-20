@@ -186,7 +186,10 @@ screen. Both PCs must already be paired.
 The whole screen works with a controller: the d-pad or left stick moves the
 highlight, A chooses and B goes back. Each side streams with its own profile at
 that profile's resolution cut in half, for example 960x1080 for a 1920x1080
-profile side by side. Each player ends their own stream
+profile side by side. The setup shows each side's video bitrate and the combined
+video target. Automatic bitrate uses the reduced resolution and the profile's
+frame rate, codec and chroma setting. Manual bitrate uses the profile's exact
+value. Audio and network overhead are additional. Each player ends their own stream
 with Start+Select+L1+R1; Ctrl+Alt+Shift+Q ends both. `pyrolight splitscreen`
 starts a split-screen session from the command line or a Steam shortcut. Split
 screen needs the Vulkan renderer and is SDR only, without VRR. The divider and

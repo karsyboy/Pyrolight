@@ -1,0 +1,2 @@
+module SplitScreenManager
+singleton SplitScreenManager 1.0 SplitScreenManager.qml

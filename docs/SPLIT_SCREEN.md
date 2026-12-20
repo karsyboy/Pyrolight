@@ -64,6 +64,21 @@ rounded down to even dimensions. The child renders at that size and the parent
 scales it into its half, preserving the aspect ratio (a mismatch under 1%, from
 the divider, is stretched instead of letterboxed).
 
+Each side requests its own video bitrate. With automatic bitrate enabled in
+its profile, the client runs the normal codec bitrate calculator using that
+side's reduced resolution, requested FPS and chroma setting (SDR). PyroWave's
+default scales its bytes per frame with pixel count from 400,000 bytes at 4K
+4:2:0 SDR, adds 20% for 4:4:4, and multiplies by FPS. Standard codecs use the
+client's existing resolution table and frame-rate scaling. For example, a
+1920x1080, 60 FPS, 4:2:0 profile split side by side requests 24 Mbps with PyroWave
+or 11 Mbps with H.264. A manual bitrate is used exactly as stored in its profile.
+An explicit CLI `--bitrate` overrides both sides.
+
+The setup shows each side's video target and whether it uses automatic or
+manual bitrate, plus the sum of both targets. Audio, FEC and transport overhead
+are additional. Host capability negotiation can adjust the requested bitrate
+when 4:4:4 is unavailable.
+
 - In a child, `PlVkRenderer` has no surface or swapchain. Its device must match
   the parent's UUID and enable `VK_KHR_external_memory_fd`. The FFmpeg path
   accepts only a Vulkan frontend in a child; PyroWave already renders through
@@ -170,6 +185,20 @@ the second, and so on.
 
 - `split-screen` in `tests/` covers the geometry and the socket protocol,
   including descriptor passing and rejection of malformed messages.
+- The streaming-preferences Qt test covers split-screen profile isolation and
+  automatic, manual and explicit CLI bitrate selection.
+- The QML handoff test runs the real setup view with simulated navigation and
+  session services. It checks that controller assignments survive navigation
+  shutdown and that devices are refreshed after the stream. Run with Qt Quick
+  Test and the Qt Quick Controls modules installed:
+
+  ```sh
+  QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    "$(qtpaths6 --query QT_INSTALL_BINS)/qmltestrunner" \
+    -input tests/fixtures/split-screen-ui/tst_handoff.qml \
+    -import tests/fixtures/split-screen-ui/imports
+  ```
+
 - The end-to-end harness (`Pyrowave/e2e/split.sh`) runs two Pyroshine hosts in
   separate network namespaces and a headless KWin client; see its README.
 - Not covered by automation: real gamepads (assignment and per-side routing),

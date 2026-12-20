@@ -20,6 +20,7 @@ FocusScope {
     readonly property bool vertical: SplitScreenManager.layout === 0
 
     property bool active: false
+    property bool startingSession: false
     property var hosts: []
     property var profiles: []
     property var sideHost: ["", ""]
@@ -230,6 +231,9 @@ FocusScope {
     }
 
     function startSession() {
+        if (startingSession) {
+            return
+        }
         var error = SplitScreenManager.validate(sideHost[0], sideApp[0], sideHost[1], sideApp[1])
         if (error) {
             errorText = error
@@ -239,8 +243,10 @@ FocusScope {
         errorText = ""
 
         // The SDL window needs SDL video to itself, and the children need the
-        // gamepads to themselves
+        // gamepads to themselves. Keep the assigned device list when disabling
+        // navigation closes its controllers and emits gamepadsChanged.
         SystemProperties.waitForAsyncLoad()
+        startingSession = true
         SdlGamepadKeyNavigation.disable()
         toolBar.visible = false
         window.visible = false
@@ -257,6 +263,8 @@ FocusScope {
             window.visible = true
             toolBar.visible = true
             SdlGamepadKeyNavigation.enable()
+            startingSession = false
+            SplitScreenManager.setGamepads(SdlGamepadKeyNavigation.gamepads())
             if (error) {
                 errorDialog.text = error
                 errorDialog.open()
@@ -278,13 +286,13 @@ FocusScope {
     Connections {
         target: SdlGamepadKeyNavigation
         function onShoulderPressed(id, direction) {
-            if (splitView.active && !picker.opened) {
+            if (splitView.active && !splitView.startingSession && !picker.opened) {
                 SplitScreenManager.moveDevice(id, direction)
                 SdlGamepadKeyNavigation.identifyGamepad(id)
             }
         }
         function onGamepadsChanged() {
-            if (splitView.active) {
+            if (splitView.active && !splitView.startingSession) {
                 SplitScreenManager.setGamepads(SdlGamepadKeyNavigation.gamepads())
             }
         }
@@ -378,6 +386,15 @@ FocusScope {
                     view: splitView
                     side: 1
                 }
+            }
+
+            Label {
+                visible: firstCard.videoBitrate.kbps !== undefined && secondCard.videoBitrate.kbps !== undefined
+                text: qsTr("Total video target: %1 Mbps (audio and network overhead extra)")
+                        .arg((firstCard.videoBitrate.kbps + secondCard.videoBitrate.kbps) / 1000)
+                font.pointSize: 12
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
             }
 
             ColumnLayout {

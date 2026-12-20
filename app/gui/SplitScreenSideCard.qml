@@ -14,6 +14,7 @@ Rectangle {
     property alias pcRow: pcRow
     property alias appRow: appRow
     property alias profileRow: profileRow
+    readonly property var videoBitrate: SplitScreenManager.profileBitrate(view.sideProfile[side], SplitScreenManager.layout)
 
     function chipItems() {
         var items = []
@@ -54,6 +55,14 @@ Rectangle {
                 }
                 Label {
                     text: SplitScreenManager.profileSummary(card.view.sideProfile[card.side], SplitScreenManager.layout)
+                    font.pointSize: 11
+                    opacity: 0.7
+                }
+                Label {
+                    visible: card.videoBitrate.kbps !== undefined
+                    text: card.videoBitrate.automatic
+                          ? qsTr("%1 Mbps video · Auto (split resolution)").arg(card.videoBitrate.kbps / 1000)
+                          : qsTr("%1 Mbps video · Manual (profile value)").arg(card.videoBitrate.kbps / 1000)
                     font.pointSize: 11
                     opacity: 0.7
                 }

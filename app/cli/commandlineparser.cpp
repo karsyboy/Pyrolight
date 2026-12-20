@@ -357,7 +357,7 @@ StreamCommandLineParser::~StreamCommandLineParser()
 {
 }
 
-void StreamCommandLineParser::parse(const QStringList &args, StreamingPreferences *preferences)
+void StreamCommandLineParser::parse(const QStringList &args, StreamingPreferences *preferences, bool splitScreen)
 {
     CommandLineParser parser;
     parser.setupCommonOptions();
@@ -466,7 +466,7 @@ void StreamCommandLineParser::parse(const QStringList &args, StreamingPreference
                       preferences->videoCodecConfig == StreamingPreferences::VCC_FORCE_PYROWAVE) ? 2000000 : 500000)) {
             fprintf(stderr, "Warning: Bitrate is out of the supported range for the selected codec. Performance may suffer!\n");
         }
-    } else if (displaySet || parser.isSet("fps")) {
+    } else if (!splitScreen && (displaySet || parser.isSet("fps"))) {
         preferences->bitrateKbps = preferences->getDefaultBitrate(
             preferences->width, preferences->height, preferences->fps, preferences->enableYUV444,
             preferences->videoCodecConfig, preferences->enableHdr);
@@ -564,6 +564,15 @@ void StreamCommandLineParser::parse(const QStringList &args, StreamingPreference
     // Resolve --video-codec option
     if (parser.isSet("video-codec")) {
         preferences->videoCodecConfig = mapValue(m_VideoCodecMap, parser.getChoiceOptionValue("video-codec"));
+    }
+
+    // Split-screen children always receive a resolution override. Keep the
+    // profile's manual bitrate, or calculate its automatic bitrate from the
+    // final side resolution, FPS and codec. Children always stream SDR.
+    if (splitScreen && !parser.isSet("bitrate") && preferences->autoAdjustBitrate) {
+        preferences->bitrateKbps = preferences->getDefaultBitrate(
+            preferences->width, preferences->height, preferences->fps, preferences->enableYUV444,
+            preferences->videoCodecConfig, false);
     }
 
     // Resolve --video-decoder option

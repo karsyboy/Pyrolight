@@ -66,7 +66,7 @@ public:
     virtual ~StreamCommandLineParser();
 
     // Null preferences permit help/version queries only, without reading settings.
-    void parse(const QStringList &args, StreamingPreferences *preferences);
+    void parse(const QStringList &args, StreamingPreferences *preferences, bool splitScreen = false);
 
     QString getHost() const;
     QString getAppName() const;

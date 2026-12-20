@@ -201,6 +201,25 @@ QString SplitScreenManager::profileSummary(const QString& profileId, int layout)
     return tr("%1x%2 · %3 FPS · %4").arg(width).arg(height).arg(values.value("fps").toInt()).arg(codec);
 }
 
+QVariantMap SplitScreenManager::profileBitrate(const QString& profileId, int layout) const
+{
+    const QVariantMap values = m_Preferences->profileValues(profileId);
+    if (values.isEmpty()) {
+        return QVariantMap();
+    }
+
+    int width, height;
+    sideSize(m_Preferences, profileId, layout == 1 ? SplitScreen::Layout::Horizontal : SplitScreen::Layout::Vertical,
+             width, height);
+
+    const bool automatic = values.value("autoadjustbitrate").toBool();
+    const int bitrate = automatic ? StreamingPreferences::getDefaultBitrate(
+        width, height, values.value("fps").toInt(), values.value("yuv444").toBool(),
+        values.value("videocfg").toInt(), false) : values.value("bitrate").toInt();
+
+    return QVariantMap { { "kbps", bitrate }, { "automatic", automatic } };
+}
+
 QString SplitScreenManager::nameOfHost(ComputerManager* manager, const QString& uuid) const
 {
     for (NvComputer* computer : manager->getComputers()) {
