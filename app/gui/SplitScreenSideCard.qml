@@ -4,7 +4,7 @@ import QtQuick.Layouts 1.11
 
 import SplitScreenManager 1.0
 
-// One side's PC, app, streaming profile and controls
+// One side's PC, app, video codec and controls
 Rectangle {
     id: card
 
@@ -13,8 +13,7 @@ Rectangle {
     property int side
     property alias pcRow: pcRow
     property alias appRow: appRow
-    property alias profileRow: profileRow
-    readonly property var videoBitrate: SplitScreenManager.profileBitrate(view.sideProfile[side], SplitScreenManager.layout)
+    property alias codecRow: codecRow
 
     function chipItems() {
         var items = []
@@ -54,15 +53,18 @@ Rectangle {
                     font.bold: true
                 }
                 Label {
-                    text: SplitScreenManager.profileSummary(card.view.sideProfile[card.side], SplitScreenManager.layout)
+                    visible: card.view.videoSettings.sideWidth !== undefined
+                    text: qsTr("%1x%2 · %3 FPS").arg(card.view.videoSettings.sideWidth)
+                            .arg(card.view.videoSettings.sideHeight).arg(card.view.videoSettings.fps)
                     font.pointSize: 11
                     opacity: 0.7
                 }
                 Label {
-                    visible: card.videoBitrate.kbps !== undefined
-                    text: card.videoBitrate.automatic
-                          ? qsTr("%1 Mbps video · Auto (split resolution)").arg(card.videoBitrate.kbps / 1000)
-                          : qsTr("%1 Mbps video · Manual (profile value)").arg(card.videoBitrate.kbps / 1000)
+                    visible: card.view.videoSettings.combinedKbps !== undefined
+                    text: card.view.limitedSideBitrate(card.side) < card.view.sideBitrate(card.side)
+                          ? qsTr("%1 Mbps video (link limited from %2)").arg(card.view.limitedSideBitrate(card.side) / 1000)
+                                .arg(card.view.sideBitrate(card.side) / 1000)
+                          : qsTr("%1 Mbps video · half the budget").arg(card.view.sideBitrate(card.side) / 1000)
                     font.pointSize: 11
                     opacity: 0.7
                 }
@@ -86,11 +88,11 @@ Rectangle {
         }
 
         SplitScreenChoiceRow {
-            id: profileRow
+            id: codecRow
             view: card.view
-            label: qsTr("Profile")
-            value: card.view.nameOf(card.view.profiles, card.view.sideProfile[card.side], "")
-            onActivated: card.view.chooseProfile(card.side, profileRow)
+            label: qsTr("Codec")
+            value: card.view.codecName(card.side)
+            onActivated: card.view.chooseCodec(card.side, codecRow)
         }
 
         Label {

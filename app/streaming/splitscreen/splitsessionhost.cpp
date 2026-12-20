@@ -85,9 +85,15 @@ pid_t SessionHost::spawnChild(Side side, int fd, const QByteArray& deviceUuidHex
         args.push_back(sideConfig.appName.toUtf8());
     }
     args.push_back("--resolution");
-    args.push_back(QByteArray::number(sideConfig.streamWidth) + "x" + QByteArray::number(sideConfig.streamHeight));
-    for (const QString& argument : m_Config.streamArguments) {
-        args.push_back(argument.toUtf8());
+    args.push_back(QByteArray::number(m_Config.streamWidth) + "x" + QByteArray::number(m_Config.streamHeight));
+    args.push_back("--fps");
+    args.push_back(QByteArray::number(m_Config.fps));
+    const int bitrate = sideBitrateKbps(m_Config.combinedBitrateKbps, side);
+    args.push_back("--bitrate");
+    args.push_back(QByteArray::number(bitrate));
+    if (!sideConfig.videoCodec.isEmpty()) {
+        args.push_back("--video-codec");
+        args.push_back(sideConfig.videoCodec.toUtf8());
     }
 
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
@@ -95,8 +101,8 @@ pid_t SessionHost::spawnChild(Side side, int fd, const QByteArray& deviceUuidHex
     environment.insert(kEnvSide, QString::number((int)side));
     environment.insert(kEnvDeviceUuid, QString::fromLatin1(deviceUuidHex));
     environment.insert(kEnvGamepads, sideConfig.gamepadPaths.join('\n'));
-    if (!sideConfig.profileId.isEmpty()) {
-        environment.insert(kEnvProfile, sideConfig.profileId);
+    if (!m_Config.profileId.isEmpty()) {
+        environment.insert(kEnvProfile, m_Config.profileId);
     }
     std::vector<QByteArray> env;
     for (const QString& entry : environment.toStringList()) {
@@ -147,10 +153,11 @@ pid_t SessionHost::spawnChild(Side side, int fd, const QByteArray& deviceUuidHex
     }
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                "Split screen: started %s side (pid %d) for %s, app %d at %dx%d",
+                "Split screen: started %s side (pid %d) for %s, app %d at %dx%d, %d kbps (%s)",
                 side == Side::First ? "first" : "second", (int)pid,
                 qPrintable(sideConfig.hostName), sideConfig.appId,
-                sideConfig.streamWidth, sideConfig.streamHeight);
+                m_Config.streamWidth, m_Config.streamHeight, bitrate,
+                sideConfig.videoCodec.isEmpty() ? "profile codec" : qPrintable(sideConfig.videoCodec));
     return pid;
 }
 

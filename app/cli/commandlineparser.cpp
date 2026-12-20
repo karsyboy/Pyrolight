@@ -357,7 +357,7 @@ StreamCommandLineParser::~StreamCommandLineParser()
 {
 }
 
-void StreamCommandLineParser::parse(const QStringList &args, StreamingPreferences *preferences, bool splitScreen)
+void StreamCommandLineParser::parse(const QStringList &args, StreamingPreferences *preferences)
 {
     CommandLineParser parser;
     parser.setupCommonOptions();
@@ -466,7 +466,7 @@ void StreamCommandLineParser::parse(const QStringList &args, StreamingPreference
                       preferences->videoCodecConfig == StreamingPreferences::VCC_FORCE_PYROWAVE) ? 2000000 : 500000)) {
             fprintf(stderr, "Warning: Bitrate is out of the supported range for the selected codec. Performance may suffer!\n");
         }
-    } else if (!splitScreen && (displaySet || parser.isSet("fps"))) {
+    } else if (displaySet || parser.isSet("fps")) {
         preferences->bitrateKbps = preferences->getDefaultBitrate(
             preferences->width, preferences->height, preferences->fps, preferences->enableYUV444,
             preferences->videoCodecConfig, preferences->enableHdr);
@@ -564,15 +564,6 @@ void StreamCommandLineParser::parse(const QStringList &args, StreamingPreference
     // Resolve --video-codec option
     if (parser.isSet("video-codec")) {
         preferences->videoCodecConfig = mapValue(m_VideoCodecMap, parser.getChoiceOptionValue("video-codec"));
-    }
-
-    // Split-screen children always receive a resolution override. Keep the
-    // profile's manual bitrate, or calculate its automatic bitrate from the
-    // final side resolution, FPS and codec. Children always stream SDR.
-    if (splitScreen && !parser.isSet("bitrate") && preferences->autoAdjustBitrate) {
-        preferences->bitrateKbps = preferences->getDefaultBitrate(
-            preferences->width, preferences->height, preferences->fps, preferences->enableYUV444,
-            preferences->videoCodecConfig, false);
     }
 
     // Resolve --video-decoder option
@@ -706,8 +697,8 @@ void SplitScreenCommandLineParser::parse(const QStringList &args)
     parser.setApplicationDescription(
         "\n"
         "Streams two hosts at once, each on its own half of one window.\n"
-        "Each side streams with its streaming profile (the active one unless\n"
-        "given), at that profile's resolution cut in half.\n"
+        "Both sides use one streaming profile, splitting its resolution and\n"
+        "combined video bitrate in half. Each side can select its own codec.\n"
         "Gamepads are assigned in the order they were connected: the first\n"
         "controls the first side, the second the second side, and so on."
     );
@@ -718,12 +709,17 @@ void SplitScreenCommandLineParser::parse(const QStringList &args)
     parser.addPositionalArgument("app2", "Second host's app name", "<app2>");
     parser.addChoiceOption("layout", "layout", {"side-by-side", "top-bottom"});
     parser.addChoiceOption("keyboard-mouse", "the side keyboard and mouse control", {"first", "second", "none"});
-    parser.addValueOption("first-profile", "the first side's streaming profile (name or ID)");
-    parser.addValueOption("second-profile", "the second side's streaming profile (name or ID)");
+    parser.addValueOption("profile", "the shared streaming profile (name or ID)");
     parser.addValueOption("resolution", "the <width>x<height> streaming resolution for both sides (each gets half)");
     parser.addValueOption("fps", "FPS");
-    parser.addValueOption("bitrate", "the bitrate in Kbps of each side");
-    parser.addValueOption("video-codec", "the video codec (as for 'stream')");
+    parser.addValueOption("bitrate", "the combined bitrate in Kbps for both sides (each gets half)");
+    QStringList codecs{"auto", "H.264", "HEVC", "AV1"};
+#ifdef HAVE_PYROWAVE
+    codecs.append("PyroWave");
+#endif
+    parser.addChoiceOption("video-codec", "the video codec for both sides", codecs);
+    parser.addChoiceOption("first-codec", "the first side's video codec", codecs);
+    parser.addChoiceOption("second-codec", "the second side's video codec", codecs);
 
     if (!parser.parse(args)) {
         parser.showError(parser.errorText());
@@ -747,17 +743,24 @@ void SplitScreenCommandLineParser::parse(const QStringList &args)
         const QString side = parser.getChoiceOptionValue("keyboard-mouse").toLower();
         m_KeyboardMouseSide = side == "first" ? 0 : side == "second" ? 1 : -1;
     }
-    m_Profiles[0] = parser.value("first-profile");
-    m_Profiles[1] = parser.value("second-profile");
+    m_Profile = parser.value("profile");
+    const QString sharedCodec = parser.isSet("video-codec") ? parser.getChoiceOptionValue("video-codec") : QString();
+    m_Codecs[0] = parser.isSet("first-codec") ? parser.getChoiceOptionValue("first-codec") : sharedCodec;
+    m_Codecs[1] = parser.isSet("second-codec") ? parser.getChoiceOptionValue("second-codec") : sharedCodec;
     if (parser.isSet("resolution")) {
         auto resolution = parser.getResolutionOptionValue("resolution");
         m_Width = resolution.first;
         m_Height = resolution.second;
-    }
-    // Validated by each side's 'stream' parser
-    for (const char* name : { "fps", "bitrate", "video-codec" }) {
-        if (parser.isSet(name)) {
-            m_StreamArguments << QString("--%1").arg(name) << parser.value(name);
+        if (!inRange(m_Width, 1, 16384) || !inRange(m_Height, 1, 16384)) {
+            parser.showError("Combined resolution dimensions must be between 1 and 16384 pixels");
         }
+    }
+    if (parser.isSet("fps")) {
+        m_Fps = parser.getIntOption("fps");
+        if (m_Fps <= 0) parser.showError("FPS must be positive");
+    }
+    if (parser.isSet("bitrate")) {
+        m_CombinedBitrateKbps = parser.getIntOption("bitrate");
+        if (m_CombinedBitrateKbps < 2) parser.showError("Combined bitrate must be at least 2 Kbps");
     }
 }

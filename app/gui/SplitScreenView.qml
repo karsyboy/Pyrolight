@@ -23,10 +23,13 @@ FocusScope {
     property bool startingSession: false
     property var hosts: []
     property var profiles: []
+    property var codecs: []
+    property string sharedProfile: ""
+    readonly property var videoSettings: SplitScreenManager.profileVideoSettings(sharedProfile, SplitScreenManager.layout)
     property var sideHost: ["", ""]
     property var sideApps: [[], []]
     property var sideApp: [0, 0]
-    property var sideProfile: ["", ""]
+    property var sideCodec: ["", ""]
     property string errorText: ""
 
     property Item currentItem: null
@@ -59,6 +62,20 @@ FocusScope {
         return SplitScreenManager.devices.filter(function(device) { return device.side === side }).length
     }
 
+    function sideBitrate(side) {
+        return (side === 0 ? videoSettings.firstKbps : videoSettings.secondKbps) || 0
+    }
+
+    function limitedSideBitrate(side) {
+        var host = findById(hosts, sideHost[side])
+        return SplitScreenManager.limitedBitrateKbps(sideBitrate(side), host ? host.linkMbps || 0 : 0)
+    }
+
+    function codecName(side) {
+        return sideCodec[side] === "" ? (videoSettings.codec || qsTr("Profile codec")) :
+                                         nameOf(codecs, sideCodec[side], qsTr("Automatic"))
+    }
+
     function setSideValue(property, side, value) {
         var copy = splitView[property].slice()
         copy[side] = value
@@ -67,7 +84,7 @@ FocusScope {
 
     // Choices are kept for next time as they are made
     function remember(side) {
-        SplitScreenManager.rememberSide(side, sideHost[side], sideApp[side], sideProfile[side])
+        SplitScreenManager.rememberSide(side, sideHost[side], sideApp[side], sideCodec[side])
     }
 
     function refreshApps(side) {
@@ -80,6 +97,7 @@ FocusScope {
     function refresh() {
         hosts = SplitScreenManager.hosts(ComputerManager)
         profiles = SplitScreenManager.profiles()
+        codecs = SplitScreenManager.codecs()
         SplitScreenManager.setGamepads(SdlGamepadKeyNavigation.gamepads())
 
         var chosen = ["", ""]
@@ -101,7 +119,8 @@ FocusScope {
         sideHost = chosen
         refreshApps(0)
         refreshApps(1)
-        sideProfile = [SplitScreenManager.lastProfile(0), SplitScreenManager.lastProfile(1)]
+        sharedProfile = SplitScreenManager.lastProfile()
+        sideCodec = [SplitScreenManager.lastCodec(0), SplitScreenManager.lastCodec(1)]
         errorText = ""
     }
 
@@ -123,9 +142,16 @@ FocusScope {
         })
     }
 
-    function chooseProfile(side, row) {
-        picker.choose(qsTr("Streaming profile for the %1 side").arg(sideLabel(side).toLowerCase()), profiles, sideProfile[side], row, function(id) {
-            setSideValue("sideProfile", side, id)
+    function chooseProfile(row) {
+        picker.choose(qsTr("Shared streaming profile"), profiles, sharedProfile, row, function(id) {
+            sharedProfile = id
+            SplitScreenManager.rememberProfile(id)
+        })
+    }
+
+    function chooseCodec(side, row) {
+        picker.choose(qsTr("Video codec for the %1 side").arg(sideLabel(side).toLowerCase()), codecs, sideCodec[side], row, function(id) {
+            setSideValue("sideCodec", side, id)
             remember(side)
         })
     }
@@ -134,9 +160,10 @@ FocusScope {
     function rows() {
         var result = [
             [layoutSideBySide, layoutTopBottom],
+            [sharedProfileRow],
             [firstCard.pcRow, secondCard.pcRow],
             [firstCard.appRow, secondCard.appRow],
-            [firstCard.profileRow, secondCard.profileRow],
+            [firstCard.codecRow, secondCard.codecRow],
             firstCard.chipItems().concat(secondCard.chipItems()),
             unassignedChips(),
             [backButton, startButton],
@@ -258,8 +285,9 @@ FocusScope {
         interval: 100
         onTriggered: {
             var error = SplitScreenManager.start(ComputerManager, window,
-                                                 sideHost[0], sideApp[0], sideProfile[0],
-                                                 sideHost[1], sideApp[1], sideProfile[1])
+                                                 sharedProfile,
+                                                 sideHost[0], sideApp[0], sideCodec[0],
+                                                 sideHost[1], sideApp[1], sideCodec[1])
             window.visible = true
             toolBar.visible = true
             SdlGamepadKeyNavigation.enable()
@@ -372,6 +400,25 @@ FocusScope {
                 }
             }
 
+            SplitScreenChoiceRow {
+                id: sharedProfileRow
+                view: splitView
+                label: qsTr("Profile")
+                value: splitView.nameOf(splitView.profiles, splitView.sharedProfile, qsTr("Choose a shared profile"))
+                onActivated: splitView.chooseProfile(sharedProfileRow)
+            }
+
+            Label {
+                visible: splitView.videoSettings.combinedKbps !== undefined
+                text: qsTr("Combined: %1x%2 · %3 FPS · %4 Mbps video (%5)")
+                        .arg(splitView.videoSettings.width).arg(splitView.videoSettings.height)
+                        .arg(splitView.videoSettings.fps).arg(splitView.videoSettings.combinedKbps / 1000)
+                        .arg(splitView.videoSettings.automatic ? qsTr("Auto, %1").arg(splitView.videoSettings.codec) : qsTr("Manual"))
+                font.pointSize: 13
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
             RowLayout {
                 spacing: 20
                 Layout.fillWidth: true
@@ -389,9 +436,11 @@ FocusScope {
             }
 
             Label {
-                visible: firstCard.videoBitrate.kbps !== undefined && secondCard.videoBitrate.kbps !== undefined
-                text: qsTr("Total video target: %1 Mbps (audio and network overhead extra)")
-                        .arg((firstCard.videoBitrate.kbps + secondCard.videoBitrate.kbps) / 1000)
+                visible: splitView.videoSettings.combinedKbps !== undefined
+                readonly property int totalTarget: splitView.limitedSideBitrate(0) + splitView.limitedSideBitrate(1)
+                text: totalTarget < splitView.videoSettings.combinedKbps
+                      ? qsTr("Wired link limited total: %1 Mbps video (audio and network overhead extra)").arg(totalTarget / 1000)
+                      : qsTr("Audio, FEC and network overhead are additional.")
                 font.pointSize: 12
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true

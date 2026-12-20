@@ -1,5 +1,6 @@
 #include "settings/streamingpreferences.h"
 #include "cli/commandlineparser.h"
+#include "streaming/splitscreen/splitvideosettings.h"
 
 #include <QCoreApplication>
 #include <QJsonArray>
@@ -437,34 +438,53 @@ private slots:
         QCOMPARE(m_Preferences->fps, 120);
     }
 
-    void splitScreenBitrateFollowsProfileAndOverrides()
+    void splitScreenSharedBitrateAndCodecOverrides()
     {
-        const QStringList arguments{"pyrolight", "stream", "host", "app", "--resolution", "960x1080"};
-        StreamCommandLineParser parser;
-        m_Preferences->fps = 60;
-        m_Preferences->autoAdjustBitrate = true;
-        m_Preferences->videoCodecConfig = StreamingPreferences::VCC_FORCE_PYROWAVE;
-        m_Preferences->enableHdr = true; // Split screen is always SDR.
-        parser.parse(arguments, m_Preferences, true);
-        QCOMPARE(m_Preferences->bitrateKbps, 24000);
+        using namespace SplitScreen;
+        QVariantMap values = m_Preferences->profileValues(m_Preferences->activeProfileId());
+        values.insert("videocfg", StreamingPreferences::VCC_FORCE_PYROWAVE);
+        values.insert("hdr", true); // Split screen is always SDR.
+        auto video = videoSettings(values, Layout::Vertical);
+        QCOMPARE(video.combinedKbps, 48000);
+        QCOMPARE(video.sideWidth, 960);
+        QCOMPARE(video.sideHeight, 1080);
+        QCOMPARE(sideBitrateKbps(video.combinedKbps, Side::First), 24000);
 
-        parser.parse(arguments + QStringList{"--fps", "120"}, m_Preferences, true);
-        QCOMPARE(m_Preferences->bitrateKbps, 48000);
+        values.insert("videocfg", StreamingPreferences::VCC_FORCE_H264);
+        video = videoSettings(values, Layout::Vertical);
+        QCOMPARE(video.combinedKbps, 20000);
+        QCOMPARE(sideBitrateKbps(video.combinedKbps, Side::Second), 10000);
 
-        parser.parse(arguments + QStringList{"--fps", "60", "--video-codec", "H.264"}, m_Preferences, true);
-        QCOMPARE(m_Preferences->bitrateKbps, 11000);
+        values.insert("autoadjustbitrate", false);
+        values.insert("bitrate", 650000);
+        video = videoSettings(values, Layout::Horizontal);
+        QCOMPARE(video.combinedKbps, 650000);
+        QCOMPARE(video.sideWidth, 1920);
+        QCOMPARE(video.sideHeight, 540);
+        QCOMPARE(sideBitrateKbps(video.combinedKbps, Side::First), 325000);
 
-        m_Preferences->autoAdjustBitrate = false;
-        m_Preferences->bitrateKbps = 35000;
-        parser.parse(arguments + QStringList{"--fps", "120"}, m_Preferences, true);
-        QCOMPARE(m_Preferences->bitrateKbps, 35000);
+        SplitScreenCommandLineParser splitParser;
+        splitParser.parse({"pyrolight", "splitscreen", "host1", "app1", "host2", "app2",
+                           "--profile", "Shared", "--resolution", "2560x1440", "--fps", "120",
+                           "--bitrate", "500001", "--video-codec", "HEVC", "--second-codec", "AV1"});
+        QCOMPARE(splitParser.getProfile(), QStringLiteral("Shared"));
+        QCOMPARE(splitParser.getCodec(0), QStringLiteral("HEVC"));
+        QCOMPARE(splitParser.getCodec(1), QStringLiteral("AV1"));
+        video = videoSettings(values, Layout::Vertical, splitParser.width(), splitParser.height(),
+                              splitParser.fps(), splitParser.combinedBitrateKbps());
+        QCOMPARE(video.sideWidth, 1280);
+        QCOMPARE(video.sideHeight, 1440);
+        QCOMPARE(video.fps, 120);
+        QCOMPARE(video.combinedKbps, 500001);
+        QCOMPARE(sideBitrateKbps(video.combinedKbps, Side::First), 250000);
+        QCOMPARE(sideBitrateKbps(video.combinedKbps, Side::Second), 250001);
 
-        parser.parse(arguments + QStringList{"--bitrate", "42000"}, m_Preferences, true);
-        QCOMPARE(m_Preferences->bitrateKbps, 42000);
-
-        // Ordinary stream CLI resolution overrides retain their existing behavior.
-        parser.parse(arguments + QStringList{"--fps", "60"}, m_Preferences);
-        QCOMPARE(m_Preferences->bitrateKbps, 11000);
+        // Children receive an explicit share before codec selection can affect bitrate.
+        StreamCommandLineParser childParser;
+        childParser.parse({"pyrolight", "stream", "host2", "app2", "--resolution", "1280x1440",
+                           "--fps", "120", "--bitrate", "250001", "--video-codec", "AV1"}, m_Preferences);
+        QCOMPARE(m_Preferences->bitrateKbps, 250001);
+        QCOMPARE(m_Preferences->videoCodecConfig, StreamingPreferences::VCC_FORCE_AV1);
     }
 
 private:

@@ -66,7 +66,7 @@ public:
     virtual ~StreamCommandLineParser();
 
     // Null preferences permit help/version queries only, without reading settings.
-    void parse(const QStringList &args, StreamingPreferences *preferences, bool splitScreen = false);
+    void parse(const QStringList &args, StreamingPreferences *preferences);
 
     QString getHost() const;
     QString getAppName() const;
@@ -120,8 +120,9 @@ public:
 
     QString getHost(int side) const { return m_Hosts[side]; }
     QString getAppName(int side) const { return m_Apps[side]; }
-    // A streaming profile name or ID, or empty for the active profile
-    QString getProfile(int side) const { return m_Profiles[side]; }
+    // Shared streaming profile name or ID, or empty for the active profile
+    QString getProfile() const { return m_Profile; }
+    QString getCodec(int side) const { return m_Codecs[side]; }
     // 0: side by side, 1: top and bottom
     int layout() const { return m_Layout; }
     // The side keyboard and mouse control, or -1
@@ -129,16 +130,18 @@ public:
     // The streaming resolution to cut in half, or 0x0 for the saved setting
     int width() const { return m_Width; }
     int height() const { return m_Height; }
-    // Options passed through to each side's stream
-    QStringList streamArguments() const { return m_StreamArguments; }
+    int fps() const { return m_Fps; }
+    int combinedBitrateKbps() const { return m_CombinedBitrateKbps; }
 
 private:
     QString m_Hosts[2];
     QString m_Apps[2];
-    QString m_Profiles[2];
+    QString m_Profile;
+    QString m_Codecs[2];
     int m_Layout = 0;
     int m_KeyboardMouseSide = -1;
     int m_Width = 0;
     int m_Height = 0;
-    QStringList m_StreamArguments;
+    int m_Fps = 0;
+    int m_CombinedBitrateKbps = 0;
 };

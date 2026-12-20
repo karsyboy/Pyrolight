@@ -1,11 +1,13 @@
 #include "splitscreenmanager.h"
 
 #include "backend/computermanager.h"
+#include "backend/networkbuffers.h"
 #include "cli/commandlineparser.h"
 #include "settings/mappingmanager.h"
 #include "settings/streamingpreferences.h"
 #include "streaming/session.h"
 #include "streaming/splitscreen/splitsessionhost.h"
+#include "streaming/splitscreen/splitvideosettings.h"
 
 #include "SDL_compat.h"
 
@@ -25,6 +27,14 @@ QString settingKey(const char* name, int side = -1)
 {
     return side < 0 ? QString("%1/%2").arg(k_SettingsGroup, name)
                     : QString("%1/%2%3").arg(k_SettingsGroup, name).arg(side);
+}
+
+void applyVideoSettings(SplitScreen::SessionConfig& config, const SplitScreen::VideoSettings& settings)
+{
+    config.streamWidth = settings.sideWidth;
+    config.streamHeight = settings.sideHeight;
+    config.fps = settings.fps;
+    config.combinedBitrateKbps = settings.combinedKbps;
 }
 
 }
@@ -126,11 +136,16 @@ QVariantList SplitScreenManager::hosts(ComputerManager* manager) const
         if (computer->pairState != NvComputer::PS_PAIRED) {
             continue;
         }
-        list.append(QVariantMap {
+        const bool online = computer->state == NvComputer::CS_ONLINE;
+        const QHostAddress address(computer->activeAddress.address());
+        QVariantMap entry {
             { "id", computer->uuid },
             { "name", computer->name },
-            { "online", computer->state == NvComputer::CS_ONLINE },
-        });
+            { "online", online },
+        };
+        lock.unlock();
+        entry.insert("linkMbps", online ? NetworkBuffers::routedWiredLinkMbps(address) : 0);
+        list.append(entry);
     }
     return list;
 }
@@ -168,28 +183,32 @@ QVariantList SplitScreenManager::profiles() const
     return list;
 }
 
-void SplitScreenManager::sideSize(StreamingPreferences* preferences, const QString& profileId,
-                                  SplitScreen::Layout layout, int& width, int& height)
+QVariantList SplitScreenManager::codecs() const
 {
-    QVariantMap values = preferences->profileValues(profileId.isEmpty() ? preferences->activeProfileId() : profileId);
-    const int profileWidth = values.value("width", preferences->width).toInt();
-    const int profileHeight = values.value("height", preferences->height).toInt();
-    SplitScreen::sideStreamSize(layout, profileWidth, profileHeight, width, height);
+    QVariantList list {
+        QVariantMap { { "id", QString() }, { "name", tr("Profile codec") } },
+        QVariantMap { { "id", "auto" }, { "name", tr("Automatic") } },
+        QVariantMap { { "id", "H.264" }, { "name", "H.264" } },
+        QVariantMap { { "id", "HEVC" }, { "name", "HEVC" } },
+        QVariantMap { { "id", "AV1" }, { "name", "AV1" } },
+    };
+    if (StreamingPreferences::isPyroWaveAvailable()) {
+        list.append(QVariantMap { { "id", "PyroWave" }, { "name", "PyroWave" } });
+    }
+    return list;
 }
 
-QString SplitScreenManager::profileSummary(const QString& profileId, int layout) const
+QVariantMap SplitScreenManager::profileVideoSettings(const QString& profileId, int layout) const
 {
     const QVariantMap values = m_Preferences->profileValues(profileId);
     if (values.isEmpty()) {
-        return QString();
+        return QVariantMap();
     }
 
-    int width, height;
-    sideSize(m_Preferences, profileId, layout == 1 ? SplitScreen::Layout::Horizontal : SplitScreen::Layout::Vertical,
-             width, height);
+    const SplitScreen::VideoSettings video = SplitScreen::videoSettings(values, (SplitScreen::Layout)layout);
 
     QString codec;
-    switch (values.value("videocfg").toInt()) {
+    switch (video.codec) {
     case StreamingPreferences::VCC_FORCE_H264: codec = "H.264"; break;
     case StreamingPreferences::VCC_FORCE_HEVC:
     case StreamingPreferences::VCC_FORCE_HEVC_HDR_DEPRECATED: codec = "HEVC"; break;
@@ -198,26 +217,18 @@ QString SplitScreenManager::profileSummary(const QString& profileId, int layout)
     default: codec = tr("Automatic codec"); break;
     }
 
-    return tr("%1x%2 · %3 FPS · %4").arg(width).arg(height).arg(values.value("fps").toInt()).arg(codec);
+    return QVariantMap {
+        { "width", video.width }, { "height", video.height }, { "fps", video.fps },
+        { "combinedKbps", video.combinedKbps }, { "automatic", video.automatic }, { "codec", codec },
+        { "sideWidth", video.sideWidth }, { "sideHeight", video.sideHeight },
+        { "firstKbps", SplitScreen::sideBitrateKbps(video.combinedKbps, SplitScreen::Side::First) },
+        { "secondKbps", SplitScreen::sideBitrateKbps(video.combinedKbps, SplitScreen::Side::Second) },
+    };
 }
 
-QVariantMap SplitScreenManager::profileBitrate(const QString& profileId, int layout) const
+int SplitScreenManager::limitedBitrateKbps(int requestedKbps, int linkMbps) const
 {
-    const QVariantMap values = m_Preferences->profileValues(profileId);
-    if (values.isEmpty()) {
-        return QVariantMap();
-    }
-
-    int width, height;
-    sideSize(m_Preferences, profileId, layout == 1 ? SplitScreen::Layout::Horizontal : SplitScreen::Layout::Vertical,
-             width, height);
-
-    const bool automatic = values.value("autoadjustbitrate").toBool();
-    const int bitrate = automatic ? StreamingPreferences::getDefaultBitrate(
-        width, height, values.value("fps").toInt(), values.value("yuv444").toBool(),
-        values.value("videocfg").toInt(), false) : values.value("bitrate").toInt();
-
-    return QVariantMap { { "kbps", bitrate }, { "automatic", automatic } };
+    return SplitScreen::limitSideBitrateKbps(requestedKbps, linkMbps);
 }
 
 QString SplitScreenManager::nameOfHost(ComputerManager* manager, const QString& uuid) const
@@ -252,13 +263,29 @@ int SplitScreenManager::lastApp(int side) const
     return QSettings().value(settingKey("app", side), 0).toInt();
 }
 
-QString SplitScreenManager::lastProfile(int side) const
+QString SplitScreenManager::lastProfile() const
 {
-    const QString profile = QSettings().value(settingKey("profile", side)).toString();
+    const QString profile = QSettings().value(settingKey("profile")).toString();
     return m_Preferences->profileIds().contains(profile) ? profile : m_Preferences->activeProfileId();
 }
 
-void SplitScreenManager::rememberSide(int side, const QString& host, int app, const QString& profile)
+QString SplitScreenManager::lastCodec(int side) const
+{
+    const QString codec = QSettings().value(settingKey("codec", side)).toString();
+    for (const QVariant& entry : codecs()) {
+        if (entry.toMap().value("id").toString() == codec) {
+            return codec;
+        }
+    }
+    return QString();
+}
+
+void SplitScreenManager::rememberProfile(const QString& profile)
+{
+    QSettings().setValue(settingKey("profile"), profile);
+}
+
+void SplitScreenManager::rememberSide(int side, const QString& host, int app, const QString& codec)
 {
     if (side < 0 || side >= SplitScreen::kSideCount) {
         return;
@@ -266,7 +293,7 @@ void SplitScreenManager::rememberSide(int side, const QString& host, int app, co
     QSettings settings;
     settings.setValue(settingKey("host", side), host);
     settings.setValue(settingKey("app", side), app);
-    settings.setValue(settingKey("profile", side), profile);
+    settings.setValue(settingKey("codec", side), codec);
 }
 
 QString SplitScreenManager::validate(const QString& firstHost, int firstApp,
@@ -285,8 +312,9 @@ QString SplitScreenManager::validate(const QString& firstHost, int firstApp,
 }
 
 QString SplitScreenManager::start(ComputerManager* manager, QObject* qtWindow,
-                                  const QString& firstHost, int firstApp, const QString& firstProfile,
-                                  const QString& secondHost, int secondApp, const QString& secondProfile)
+                                  const QString& profile,
+                                  const QString& firstHost, int firstApp, const QString& firstCodec,
+                                  const QString& secondHost, int secondApp, const QString& secondCodec)
 {
     QString error = validate(firstHost, firstApp, secondHost, secondApp);
     if (!error.isEmpty() || !manager) {
@@ -295,16 +323,21 @@ QString SplitScreenManager::start(ComputerManager* manager, QObject* qtWindow,
     if (Session::get() != nullptr) {
         return tr("A stream is already running.");
     }
+    const QVariantMap values = m_Preferences->profileValues(profile);
+    if (values.isEmpty()) {
+        return tr("Choose a streaming profile.");
+    }
 
     const QString hostIds[2] = { firstHost, secondHost };
     const int appIds[2] = { firstApp, secondApp };
-    const QString profileIds[2] = { firstProfile, secondProfile };
+    const QString codecs[2] = { firstCodec, secondCodec };
 
     QSettings settings;
+    settings.setValue(settingKey("profile"), profile);
     for (int i = 0; i < SplitScreen::kSideCount; i++) {
         settings.setValue(settingKey("host", i), hostIds[i]);
         settings.setValue(settingKey("app", i), appIds[i]);
-        settings.setValue(settingKey("profile", i), profileIds[i]);
+        settings.setValue(settingKey("codec", i), codecs[i]);
     }
 
     // The sides read their profiles from storage: include unsaved edits
@@ -313,14 +346,15 @@ QString SplitScreenManager::start(ComputerManager* manager, QObject* qtWindow,
 
     SplitScreen::SessionConfig config;
     config.layout = (SplitScreen::Layout)m_Layout;
+    config.profileId = profile;
+    applyVideoSettings(config, SplitScreen::videoSettings(values, config.layout));
     for (int i = 0; i < SplitScreen::kSideCount; i++) {
         SplitScreen::SideConfig& side = config.sides[i];
         side.hostUuid = hostIds[i];
         side.hostName = nameOfHost(manager, hostIds[i]);
         side.appId = appIds[i];
         side.appName = nameOfApp(manager, hostIds[i], appIds[i]);
-        side.profileId = profileIds[i];
-        sideSize(m_Preferences, profileIds[i], config.layout, side.streamWidth, side.streamHeight);
+        side.videoCodec = codecs[i];
     }
     for (const Gamepad& gamepad : m_Gamepads) {
         const int side = m_Sides.value(gamepad.id, -1);
@@ -361,30 +395,23 @@ bool SplitScreenManager::configFromCommandLine(const SplitScreenCommandLineParse
 {
     config = SplitScreen::SessionConfig();
     config.layout = (SplitScreen::Layout)parser.layout();
+    config.profileId = parser.getProfile().isEmpty() ? preferences->activeProfileId() :
+        findProfile(preferences, parser.getProfile());
+    if (config.profileId.isEmpty()) {
+        error = QString("Unknown streaming profile: %1").arg(parser.getProfile());
+        return false;
+    }
+    applyVideoSettings(config, SplitScreen::videoSettings(preferences->profileValues(config.profileId), config.layout,
+                                             parser.width(), parser.height(), parser.fps(), parser.combinedBitrateKbps()));
     for (int i = 0; i < SplitScreen::kSideCount; i++) {
         SplitScreen::SideConfig& side = config.sides[i];
         side.hostUuid = parser.getHost(i);
         side.hostName = parser.getHost(i);
         side.appName = parser.getAppName(i);
 
-        if (!parser.getProfile(i).isEmpty()) {
-            side.profileId = findProfile(preferences, parser.getProfile(i));
-            if (side.profileId.isEmpty()) {
-                error = QString("Unknown streaming profile: %1").arg(parser.getProfile(i));
-                return false;
-            }
-        }
-
-        if (parser.width() > 0 && parser.height() > 0) {
-            SplitScreen::sideStreamSize(config.layout, parser.width(), parser.height(),
-                                        side.streamWidth, side.streamHeight);
-        }
-        else {
-            sideSize(preferences, side.profileId, config.layout, side.streamWidth, side.streamHeight);
-        }
+        side.videoCodec = parser.getCodec(i);
     }
     config.keyboardMouseSide = parser.keyboardMouseSide();
-    config.streamArguments = parser.streamArguments();
     if (QScreen* screen = QGuiApplication::primaryScreen()) {
         config.screenGeometry = screen->geometry();
     }

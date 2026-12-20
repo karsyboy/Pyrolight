@@ -26,12 +26,12 @@ video in a third:
 | `app/streaming/splitscreen/splitframeexporter.*` | Child render path: render into a free shared image and publish it |
 | `app/streaming/splitscreen/splitcompositor.*` | Parent swapchain, imports, composition, status text |
 | `app/streaming/splitscreen/splitsessionhost.*` | Parent window, child spawn and shutdown, input forwarding |
-| `app/gui/splitscreenmanager.*`, `app/gui/SplitScreen*.qml` | Setup view: layout, PC, app and streaming profile per side, control assignment |
+| `app/gui/splitscreenmanager.*`, `app/gui/SplitScreen*.qml` | Setup view: layout, shared profile, PC, app and codec per side, control assignment |
 | `app/gui/sdlgamepadkeynavigation.*` | Menu navigation for the setup view; reports which gamepad pressed L1/R1 and rumbles it |
 
 ### Children
 
-The parent spawns `pyrolight stream <host> <app> --resolution WxH [options]`
+The parent spawns `pyrolight stream <host> <app> --resolution WxH --fps N --bitrate KBPS [--video-codec CODEC]`
 with its socket on descriptor 3 and these variables (other descriptors are
 closed):
 
@@ -41,9 +41,9 @@ closed):
 | `PYROLIGHT_SPLIT_SIDE` | `0` (left/top) or `1` (right/bottom); also tags log lines `[split0]`/`[split1]` |
 | `PYROLIGHT_SPLIT_DEVICE_UUID` | The compositor's `VkPhysicalDeviceIDProperties::deviceUUID` (hex) |
 | `PYROLIGHT_SPLIT_GAMEPADS` | Newline-separated SDL device paths of this side's gamepads |
-| `PYROLIGHT_SPLIT_PROFILE` | The streaming profile ID this side uses (absent: the active profile) |
+| `PYROLIGHT_SPLIT_PROFILE` | The shared streaming profile ID |
 
-A side streams with its own streaming profile. The child loads it with
+Both sides stream with one shared profile. Each child loads it with
 `StreamingPreferences::loadProfileForStream()` before its command-line options
 apply: in memory only, without activating it, and with `save()` disabled, so the
 stored profiles never change. The parent saves pending preference edits before
@@ -58,26 +58,32 @@ EOF ends the stream).
 
 ### Frames
 
-Each side's stream resolution is its profile's resolution cut in half along the
+Each side's stream resolution is the shared profile's resolution cut in half along the
 divider (width for side by side, height for top and bottom),
 rounded down to even dimensions. The child renders at that size and the parent
 scales it into its half, preserving the aspect ratio (a mismatch under 1%, from
 the divider, is stretched instead of letterboxed).
 
-Each side requests its own video bitrate. With automatic bitrate enabled in
-its profile, the client runs the normal codec bitrate calculator using that
-side's reduced resolution, requested FPS and chroma setting (SDR). PyroWave's
-default scales its bytes per frame with pixel count from 400,000 bytes at 4K
-4:2:0 SDR, adds 20% for 4:4:4, and multiplies by FPS. Standard codecs use the
-client's existing resolution table and frame-rate scaling. For example, a
-1920x1080, 60 FPS, 4:2:0 profile split side by side requests 24 Mbps with PyroWave
-or 11 Mbps with H.264. A manual bitrate is used exactly as stored in its profile.
-An explicit CLI `--bitrate` overrides both sides.
+The parent's combined video budget is the shared profile's full-resolution
+bitrate. Automatic bitrate uses its full resolution, FPS, codec and chroma
+setting (SDR). Manual bitrate uses the stored value. The parent passes exactly
+half of that combined budget to each child explicitly, so the individual codec
+choices cannot cause either child to recalculate the budget. For example, a
+600 Mbps profile requests 300 Mbps per side regardless of the two codecs.
+An explicit CLI `--bitrate` replaces the combined budget before it is divided.
 
-The setup shows each side's video target and whether it uses automatic or
-manual bitrate, plus the sum of both targets. Audio, FEC and transport overhead
-are additional. Host capability negotiation can adjust the requested bitrate
-when 4:4:4 is unavailable.
+Each child shares the client's known wired Ethernet link with the other stream:
+its video target is capped at 70% of half the physical link speed (350 Mbps on
+1 GbE or 875 Mbps on 2.5 GbE). The reserve leaves capacity for parity, headers,
+audio and other traffic. Each PyroWave child also reports half the link speed to
+the host for burst pacing and the host's own bitrate and FEC constraints. This
+prevents two independently paced streams from each claiming the entire NIC.
+The same conservative split applies even if the routes use separate NICs.
+Unknown and Wi-Fi link speeds leave the configured budget in effect.
+
+The setup shows the full profile budget, each side's target, and the total,
+including any known wired link limits. Actual wire usage also depends on the
+host's encoder, FEC and transport overhead.
 
 - In a child, `PlVkRenderer` has no surface or swapchain. Its device must match
   the parent's UUID and enable `VK_KHR_external_memory_fd`. The FFmpeg path
@@ -144,28 +150,31 @@ One screen, built for a controller and usable with keyboard and mouse:
 
 | Input | Action |
 | --- | --- |
-| D-pad, left stick, arrow keys | Move the highlight through a fixed grid: layout, PC, app and profile rows (one column per side), each side's controls, unassigned controls, Back and Start |
-| A, Enter | Choose: open a list (PC, app, profile), cycle a control's side, press a button |
+| D-pad, left stick, arrow keys | Move the highlight through a fixed grid: layout, shared profile, PC, app and codec rows (one column per side), each side's controls, unassigned controls, Back and Start |
+| A, Enter | Choose: open a list (PC, app, profile, codec), cycle a control's side, press a button |
 | B, Escape | Close a list, or leave the view |
 | Start, Y | Start split screen |
 | L1 / R1 on a gamepad | Move that gamepad to the first / second side (it rumbles) |
 
 Both side cards always sit side by side; with **Top and bottom** they are
 labelled Top and Bottom. The highlight follows a control that changes side. The
-choices of PC, app and profile per side, the layout and the keyboard and mouse
+choices of shared profile, PC, app and codec per side, the layout and the keyboard and mouse
 side are remembered.
 
 ## Command line
 
 ```sh
 pyrolight splitscreen <host1> <app1> <host2> <app2> [--layout side-by-side|top-bottom] \
-  [--keyboard-mouse first|second|none] [--first-profile NAME] [--second-profile NAME] \
-  [--resolution WxH] [--fps N] [--bitrate KBPS] [--video-codec CODEC]
+  [--keyboard-mouse first|second|none] [--profile NAME] \
+  [--resolution WxH] [--fps N] [--bitrate KBPS] [--video-codec CODEC] \
+  [--first-codec CODEC] [--second-codec CODEC]
 ```
 
-Hosts and apps are given as for `stream`, profiles by name or ID (default: the
-active profile). `--resolution` replaces both profiles' resolution before it is
-cut in half; `--fps`, `--bitrate` and `--video-codec` apply to both sides.
+Hosts and apps are given as for `stream`, and the shared profile by name or ID
+(default: the active profile). `--resolution` and `--bitrate` replace the full
+resolution and combined bitrate before both are cut in half. `--fps` applies to
+both sides. `--video-codec` selects the same codec for both, and `--first-codec`
+or `--second-codec` override it for their respective side.
 Gamepads are assigned in connection order: first to the first side, second to
 the second, and so on.
 

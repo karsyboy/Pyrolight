@@ -19,10 +19,12 @@
 
 #ifdef HAVE_PYROWAVE
 #include "video/pyrowave.h"
-#include "backend/networkbuffers.h"
-
-#include <QHostInfo>
 #include <PyroWave.h>
+#endif
+
+#if defined(HAVE_PYROWAVE) || defined(HAVE_SPLIT_SCREEN)
+#include "backend/networkbuffers.h"
+#include <QHostInfo>
 #endif
 
 #ifdef HAVE_SLVIDEO
@@ -1860,6 +1862,44 @@ bool Session::startConnectionAsync()
     Q_ASSERT(m_Computer->currentGameId == 0 ||
              m_Computer->currentGameId == m_App.id);
 
+#if defined(HAVE_PYROWAVE) || defined(HAVE_SPLIT_SCREEN)
+    bool needsLinkSpeed = false;
+#ifdef HAVE_SPLIT_SCREEN
+    const bool splitScreen = SplitScreen::ChildLink::get() != nullptr;
+    needsLinkSpeed = splitScreen;
+#endif
+#ifdef HAVE_PYROWAVE
+    needsLinkSpeed = needsLinkSpeed || (m_StreamConfig.supportedVideoFormats & VIDEO_FORMAT_MASK_PYROWAVE) != 0;
+#endif
+    QHostAddress wiredHost;
+    int wiredLinkMbps = 0;
+    if (needsLinkSpeed) {
+        wiredHost = QHostAddress(m_Computer->activeAddress.address());
+        if (wiredHost.isNull()) {
+            const auto resolved = QHostInfo::fromName(m_Computer->activeAddress.address());
+            if (resolved.addresses().size() == 1) wiredHost = resolved.addresses().first();
+        }
+        wiredLinkMbps = NetworkBuffers::routedWiredLinkMbps(wiredHost);
+    }
+#ifdef HAVE_SPLIT_SCREEN
+    if (splitScreen && wiredLinkMbps > 0) {
+        const int requested = m_StreamConfig.bitrate;
+        m_StreamConfig.bitrate = SplitScreen::limitSideBitrateKbps(requested, wiredLinkMbps);
+        wiredLinkMbps = SplitScreen::sideLinkMbps(wiredLinkMbps);
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Split screen: wired link share %d Mb/s, video bitrate %d kbps (requested %d kbps)",
+                    wiredLinkMbps, m_StreamConfig.bitrate, requested);
+#ifdef HAVE_PYROWAVE
+        if ((m_StreamConfig.supportedVideoFormats & VIDEO_FORMAT_MASK_PYROWAVE) &&
+            !LiPyroWaveFrameBudget(m_StreamConfig.bitrate, m_StreamConfig.fps)) {
+            emit displayLaunchError(tr("The split-screen wired link budget is too small for PyroWave at this frame rate."));
+            return false;
+        }
+#endif
+    }
+#endif
+#endif
+
     bool enableGameOptimizations;
     if (m_Computer->isNvidiaServerSoftware) {
         // GFE will set all settings to 720p60 if it doesn't recognize
@@ -1996,14 +2036,9 @@ bool Session::startConnectionAsync()
         // A host that offers to take it sends frames at a share of the slower
         // wired link rather than across their bitrate window, so they arrive
         // sooner. Wi-Fi and unknown routes report 0 and keep bitrate pacing.
-        QHostAddress host(m_Computer->activeAddress.address());
-        if (host.isNull()) {
-            const auto resolved = QHostInfo::fromName(m_Computer->activeAddress.address());
-            if (resolved.addresses().size() == 1) host = resolved.addresses().first();
-        }
-        m_StreamConfig.pyrowaveLinkMbps = NetworkBuffers::routedWiredLinkMbps(host);
+        m_StreamConfig.pyrowaveLinkMbps = wiredLinkMbps;
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "PyroWave wired link to the host: %d Mb/s (%s)",
-                    m_StreamConfig.pyrowaveLinkMbps, qPrintable(NetworkBuffers::routedLinkType(host)));
+                    m_StreamConfig.pyrowaveLinkMbps, qPrintable(NetworkBuffers::routedLinkType(wiredHost)));
     }
 #endif
 

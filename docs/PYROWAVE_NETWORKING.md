@@ -147,7 +147,9 @@ bits, which are normalized from SDP only in record mode.
 
 When DESCRIBE offers `x-ss-pyrowave.linkMbps:1`, Pyrolight answers with the
 speed of its wired Ethernet route to the host (the same detection calibration
-uses) and logs it at launch. Pyroshine then sends each frame at 80% of the
+uses) and logs it at launch. Split-screen children report half the physical
+link speed because the two streams can share the client's NIC. Pyroshine then
+sends each frame at 80% of the
 slower wired link instead of across its bitrate window, so a frame's last
 packet arrives up to most of a frame interval sooner. A Wi-Fi, VPN or unknown
 route sends nothing and keeps the host's bitrate pacing, because an access

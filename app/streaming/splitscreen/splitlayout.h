@@ -22,6 +22,31 @@ enum class Side : uint8_t {
 
 constexpr int kSideCount = 2;
 
+// A single combined video budget belongs to both streams. Give the second
+// side the odd remainder so the two requests always add up to that budget.
+inline int sideBitrateKbps(int combinedKbps, Side side)
+{
+    return combinedKbps / kSideCount + (side == Side::Second ? combinedKbps % kSideCount : 0);
+}
+
+// Both children may receive traffic on the same NIC. Neither can advertise
+// the full link to its host because their frame bursts can overlap.
+inline int sideLinkMbps(int linkMbps)
+{
+    return linkMbps > 0 ? linkMbps / kSideCount : 0;
+}
+
+// Leave 30% of the wired share for FEC, packet headers, audio and other
+// traffic. Unknown link speeds don't provide a usable ceiling.
+inline int limitSideBitrateKbps(int requestedKbps, int linkMbps)
+{
+    if (linkMbps <= 0) {
+        return requestedKbps;
+    }
+    const int64_t videoBudgetKbps = (int64_t)linkMbps * 700 / kSideCount;
+    return (int)std::min<int64_t>(requestedKbps, videoBudgetKbps);
+}
+
 struct Rect {
     int x = 0;
     int y = 0;

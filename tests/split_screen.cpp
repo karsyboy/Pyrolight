@@ -56,6 +56,22 @@ static void testStreamSize()
     assert(w >= 2 && h >= 2 && w % 2 == 0 && h % 2 == 0);
 }
 
+static void testBandwidthShares()
+{
+    assert(sideBitrateKbps(650000, Side::First) == 325000);
+    assert(sideBitrateKbps(650000, Side::Second) == 325000);
+    assert(sideBitrateKbps(650001, Side::First) + sideBitrateKbps(650001, Side::Second) == 650001);
+    assert(sideLinkMbps(2500) == 1250);
+    assert(sideLinkMbps(1000) == 500);
+    assert(sideLinkMbps(1) == 0);
+    assert(sideLinkMbps(0) == 0);
+    assert(limitSideBitrateKbps(325000, 1000) == 325000);
+    assert(limitSideBitrateKbps(500000, 1000) == 350000);
+    assert(limitSideBitrateKbps(1000000, 2500) == 875000);
+    assert(limitSideBitrateKbps(1000, 1) == 350);
+    assert(limitSideBitrateKbps(500000, 0) == 500000);
+}
+
 static void testFitRect()
 {
     // 960x1080 in a 958x1080 side: width-limited, centered vertically
@@ -155,6 +171,7 @@ int main()
 {
     testSideRects();
     testStreamSize();
+    testBandwidthShares();
     testFitRect();
     testProtocol();
     printf("split-screen: ok\n");

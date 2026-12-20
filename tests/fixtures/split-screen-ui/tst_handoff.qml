@@ -40,6 +40,10 @@ Item {
             SdlGamepadKeyNavigation.connected = pads;
             SdlGamepadKeyNavigation.gamepadsChanged();
             compare(SplitScreenManager.devices.length, 2);
+            compare(view.sideBitrate(0), 400000);
+            compare(view.sideBitrate(1), 400000);
+            compare(view.limitedSideBitrate(0), 350000);
+            compare(view.limitedSideBitrate(1), 350000);
             view.startSession();
             verify(!SdlGamepadKeyNavigation.enabled);
             // A gamepad disappears during the stream. After the handoff, the setup
@@ -51,7 +55,8 @@ Item {
             compare(SplitScreenManager.startedDevices[0].side, 0);
             compare(SplitScreenManager.startedDevices[1].id, "pad2");
             compare(SplitScreenManager.startedDevices[1].side, 1);
-            compare(SplitScreenManager.startedProfiles, ["profile1", "profile2"]);
+            compare(SplitScreenManager.startedProfile, "profile1");
+            compare(SplitScreenManager.startedCodecs, ["HEVC", "AV1"]);
             verify(SdlGamepadKeyNavigation.enabled);
             compare(SplitScreenManager.devices.length, 1);
             compare(SplitScreenManager.devices[0].id, "pad2");

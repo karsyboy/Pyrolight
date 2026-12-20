@@ -109,7 +109,9 @@ Everything else under `app/` is upstream Moonlight code.
 - **Split screen** keeps each stream in its own process (common-c is
   process-global), shares frames only through `PlVkRenderer` on the
   compositor's physical device, and opens each gamepad only in its side's
-  process; children never outlive the parent.
+  process; children never outlive the parent. Both sides split one profile's
+  resolution and combined video bitrate, choose their codecs independently,
+  and claim only their share of the client's wired network link.
 - **Linux display backends**: Qt chooses the platform (native Wayland preferred,
   `xcb` fallback) and SDL always follows it; both are built into the AppImage.
   libwayland and libva are host graphics-stack libraries, never bundled in

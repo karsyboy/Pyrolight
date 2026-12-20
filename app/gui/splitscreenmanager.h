@@ -11,8 +11,8 @@ class SplitScreenCommandLineParser;
 class StreamingPreferences;
 
 // QML front end of split screen (see streaming/splitscreen/): the hosts, apps
-// and streaming profiles each side can use, which controls each side gets,
-// and starting the session.
+// and codecs each side can use, the shared streaming profile, control
+// assignment, and starting the session.
 //
 // Every connected gamepad, plus keyboard and mouse, belongs to the first side
 // (left or top), the second side (right or bottom) or neither. Gamepads come
@@ -41,22 +41,24 @@ public:
     // Neither, first, second, neither, ...
     Q_INVOKABLE void cycleDevice(const QString& id);
 
-    // [{ uuid, name, online }] for paired hosts
+    // [{ id, name, online, linkMbps }] for paired hosts (0 for unknown links)
     Q_INVOKABLE QVariantList hosts(ComputerManager* manager) const;
     // [{ id, name }] for the visible apps of `uuid`
     Q_INVOKABLE QVariantList apps(ComputerManager* manager, const QString& uuid) const;
     // [{ id, name }] for the streaming profiles
     Q_INVOKABLE QVariantList profiles() const;
-    // What a side streams with this profile, e.g. "960x1080 · 60 FPS · HEVC"
-    Q_INVOKABLE QString profileSummary(const QString& profileId, int layout) const;
-    // Requested video bitrate at the side's actual resolution (kbps, automatic).
-    Q_INVOKABLE QVariantMap profileBitrate(const QString& profileId, int layout) const;
+    Q_INVOKABLE QVariantList codecs() const;
+    // Full profile settings and the two halves of its video budget.
+    Q_INVOKABLE QVariantMap profileVideoSettings(const QString& profileId, int layout) const;
+    Q_INVOKABLE int limitedBitrateKbps(int requestedKbps, int linkMbps) const;
 
     // The choices made for a side last time (or sensible defaults)
     Q_INVOKABLE QString lastHost(int side) const;
     Q_INVOKABLE int lastApp(int side) const;
-    Q_INVOKABLE QString lastProfile(int side) const;
-    Q_INVOKABLE void rememberSide(int side, const QString& host, int app, const QString& profile);
+    Q_INVOKABLE QString lastProfile() const;
+    Q_INVOKABLE QString lastCodec(int side) const;
+    Q_INVOKABLE void rememberProfile(const QString& profile);
+    Q_INVOKABLE void rememberSide(int side, const QString& host, int app, const QString& codec);
 
     // Checks a start request; returns user-facing text, empty if valid.
     Q_INVOKABLE QString validate(const QString& firstHost, int firstApp,
@@ -66,8 +68,9 @@ public:
     // caller hides the Qt window and stops gamepad navigation first. Returns
     // error text, empty on success.
     Q_INVOKABLE QString start(ComputerManager* manager, QObject* qtWindow,
-                              const QString& firstHost, int firstApp, const QString& firstProfile,
-                              const QString& secondHost, int secondApp, const QString& secondProfile);
+                              const QString& profile,
+                              const QString& firstHost, int firstApp, const QString& firstCodec,
+                              const QString& secondHost, int secondApp, const QString& secondCodec);
 
     // `pyrolight splitscreen`: hosts and apps as given (each child resolves
     // its own), gamepads assigned in connection order, alternating sides.
@@ -91,9 +94,6 @@ private:
     QString nameOfHost(ComputerManager* manager, const QString& uuid) const;
     // A profile ID from an ID or a name (case-insensitive), or empty
     static QString findProfile(StreamingPreferences* preferences, const QString& idOrName);
-    static void sideSize(StreamingPreferences* preferences, const QString& profileId,
-                         SplitScreen::Layout layout, int& width, int& height);
-
     StreamingPreferences* m_Preferences;
     int m_Layout;
     QList<Gamepad> m_Gamepads;

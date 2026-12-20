@@ -5,7 +5,8 @@ QtObject {
     property int layout: 0
     property var devices: []
     property var startedDevices: []
-    property var startedProfiles: []
+    property string startedProfile: ""
+    property var startedCodecs: []
     property int starts: 0
     function setGamepads(gamepads) {
         devices = gamepads.map(function (gamepad) {
@@ -21,11 +22,13 @@ QtObject {
         return [
             {
                 id: "host1",
-                name: "Host 1"
+                name: "Host 1",
+                linkMbps: 1000
             },
             {
                 id: "host2",
-                name: "Host 2"
+                name: "Host 2",
+                linkMbps: 1000
             }
         ];
     }
@@ -55,24 +58,33 @@ QtObject {
     function lastApp(side) {
         return 1;
     }
-    function lastProfile(side) {
-        return "profile" + (side + 1);
+    function lastProfile() {
+        return "profile1";
     }
-    function profileBitrate(profile, layout) {
+    function codecs() {
+        return [{ id: "HEVC", name: "HEVC" }, { id: "AV1", name: "AV1" }];
+    }
+    function lastCodec(side) {
+        return side === 0 ? "HEVC" : "AV1";
+    }
+    function profileVideoSettings(profile, layout) {
         return {
-            kbps: profile === "profile1" ? 24000 : 35000,
-            automatic: profile === "profile1"
+            width: 1920, height: 1080, fps: 60, codec: "HEVC",
+            combinedKbps: 800000, automatic: false,
+            sideWidth: 960, sideHeight: 1080,
+            firstKbps: 400000, secondKbps: 400000
         };
     }
-    function profileSummary(profile, layout) {
-        return "960x1080";
+    function limitedBitrateKbps(requested, linkMbps) {
+        return linkMbps > 0 ? Math.min(requested, linkMbps * 350) : requested;
     }
     function validate(firstHost, firstApp, secondHost, secondApp) {
         return "";
     }
-    function start(manager, window, firstHost, firstApp, firstProfile, secondHost, secondApp, secondProfile) {
+    function start(manager, window, profile, firstHost, firstApp, firstCodec, secondHost, secondApp, secondCodec) {
         startedDevices = devices.slice();
-        startedProfiles = [firstProfile, secondProfile];
+        startedProfile = profile;
+        startedCodecs = [firstCodec, secondCodec];
         starts++;
         return "";
     }

@@ -37,7 +37,7 @@ public:
     // are never opened by this child.
     bool isGamepadAllowed(const char* path) const;
 
-    // The streaming profile this side uses, or empty for the active one
+    // The streaming profile shared by both sides, or empty for the active one
     QString profileId() const { return m_ProfileId; }
 
     void sendStatus(ChildState state, const QString& text);

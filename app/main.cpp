@@ -1163,17 +1163,15 @@ int main(int argc, char *argv[])
         {
             initialView = "qrc:/gui/CliStartStreamSegue.qml";
             StreamingPreferences* preferences = StreamingPreferences::get();
-            bool splitScreen = false;
 #ifdef HAVE_SPLIT_SCREEN
             QString splitError;
             if (!SplitScreen::ChildLink::initializeFromEnvironment(splitError)) {
                 qCritical() << "Split screen:" << splitError;
                 return 1;
             }
-            // A side streams with its own profile; options given on the
-            // command line still apply over it
+            // Both sides load the shared profile. Their explicit resolution,
+            // bitrate and codec options still apply over it.
             if (auto link = SplitScreen::ChildLink::get()) {
-                splitScreen = true;
                 if (!link->profileId().isEmpty() && !preferences->loadProfileForStream(link->profileId())) {
                     link->sendStatus(SplitScreen::ChildState::Failed,
                                      QCoreApplication::translate("SplitScreen", "The streaming profile for this side no longer exists"));
@@ -1182,7 +1180,7 @@ int main(int argc, char *argv[])
             }
 #endif
             StreamCommandLineParser streamParser;
-            streamParser.parse(app.arguments(), preferences, splitScreen);
+            streamParser.parse(app.arguments(), preferences);
             QString host    = streamParser.getHost();
             QString appName = streamParser.getAppName();
             auto launcher   = new CliStartStream::Launcher(host, appName, preferences, &app, streamParser.getAppId(), streamParser.terminateAppId());

@@ -409,6 +409,7 @@ libplacebo {
             streaming/splitscreen/splitcompositor.h \
             streaming/splitscreen/splitframeexporter.h \
             streaming/splitscreen/splitlayout.h \
+            streaming/splitscreen/splitvideosettings.h \
             streaming/splitscreen/splitprotocol.h \
             streaming/splitscreen/splitsessionhost.h \
             streaming/splitscreen/splitsharedimage.h
