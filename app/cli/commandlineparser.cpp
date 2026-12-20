@@ -697,7 +697,8 @@ void SplitScreenCommandLineParser::parse(const QStringList &args)
     parser.setApplicationDescription(
         "\n"
         "Streams two hosts at once, each on its own half of one window.\n"
-        "Each side streams at the configured resolution cut in half.\n"
+        "Each side streams with its streaming profile (the active one unless\n"
+        "given), at that profile's resolution cut in half.\n"
         "Gamepads are assigned in the order they were connected: the first\n"
         "controls the first side, the second the second side, and so on."
     );
@@ -708,7 +709,9 @@ void SplitScreenCommandLineParser::parse(const QStringList &args)
     parser.addPositionalArgument("app2", "Second host's app name", "<app2>");
     parser.addChoiceOption("layout", "layout", {"side-by-side", "top-bottom"});
     parser.addChoiceOption("keyboard-mouse", "the side keyboard and mouse control", {"first", "second", "none"});
-    parser.addValueOption("resolution", "the <width>x<height> streaming resolution (each side gets half)");
+    parser.addValueOption("first-profile", "the first side's streaming profile (name or ID)");
+    parser.addValueOption("second-profile", "the second side's streaming profile (name or ID)");
+    parser.addValueOption("resolution", "the <width>x<height> streaming resolution for both sides (each gets half)");
     parser.addValueOption("fps", "FPS");
     parser.addValueOption("bitrate", "the bitrate in Kbps of each side");
     parser.addValueOption("video-codec", "the video codec (as for 'stream')");
@@ -735,6 +738,8 @@ void SplitScreenCommandLineParser::parse(const QStringList &args)
         const QString side = parser.getChoiceOptionValue("keyboard-mouse").toLower();
         m_KeyboardMouseSide = side == "first" ? 0 : side == "second" ? 1 : -1;
     }
+    m_Profiles[0] = parser.value("first-profile");
+    m_Profiles[1] = parser.value("second-profile");
     if (parser.isSet("resolution")) {
         auto resolution = parser.getResolutionOptionValue("resolution");
         m_Width = resolution.first;

@@ -32,6 +32,7 @@ constexpr const char* kEnvSocketFd = "PYROLIGHT_SPLIT_FD";
 constexpr const char* kEnvSide = "PYROLIGHT_SPLIT_SIDE";
 constexpr const char* kEnvDeviceUuid = "PYROLIGHT_SPLIT_DEVICE_UUID";
 constexpr const char* kEnvGamepads = "PYROLIGHT_SPLIT_GAMEPADS";
+constexpr const char* kEnvProfile = "PYROLIGHT_SPLIT_PROFILE";
 
 enum class MsgType : uint32_t {
     // Child to parent

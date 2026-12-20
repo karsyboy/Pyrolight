@@ -85,7 +85,7 @@ pid_t SessionHost::spawnChild(Side side, int fd, const QByteArray& deviceUuidHex
         args.push_back(sideConfig.appName.toUtf8());
     }
     args.push_back("--resolution");
-    args.push_back(QByteArray::number(m_Config.streamWidth) + "x" + QByteArray::number(m_Config.streamHeight));
+    args.push_back(QByteArray::number(sideConfig.streamWidth) + "x" + QByteArray::number(sideConfig.streamHeight));
     for (const QString& argument : m_Config.streamArguments) {
         args.push_back(argument.toUtf8());
     }
@@ -95,6 +95,9 @@ pid_t SessionHost::spawnChild(Side side, int fd, const QByteArray& deviceUuidHex
     environment.insert(kEnvSide, QString::number((int)side));
     environment.insert(kEnvDeviceUuid, QString::fromLatin1(deviceUuidHex));
     environment.insert(kEnvGamepads, sideConfig.gamepadPaths.join('\n'));
+    if (!sideConfig.profileId.isEmpty()) {
+        environment.insert(kEnvProfile, sideConfig.profileId);
+    }
     std::vector<QByteArray> env;
     for (const QString& entry : environment.toStringList()) {
         env.push_back(entry.toLocal8Bit());
@@ -147,7 +150,7 @@ pid_t SessionHost::spawnChild(Side side, int fd, const QByteArray& deviceUuidHex
                 "Split screen: started %s side (pid %d) for %s, app %d at %dx%d",
                 side == Side::First ? "first" : "second", (int)pid,
                 qPrintable(sideConfig.hostName), sideConfig.appId,
-                m_Config.streamWidth, m_Config.streamHeight);
+                sideConfig.streamWidth, sideConfig.streamHeight);
     return pid;
 }
 

@@ -44,6 +44,15 @@ public:
     Q_INVOKABLE bool deleteProfile(const QString& profileId);
     Q_INVOKABLE bool activateProfile(const QString& profileId);
 
+    // A profile's stream settings (as in the settings API) without activating
+    // it; the active profile includes unsaved edits. Empty if it doesn't exist.
+    Q_INVOKABLE QVariantMap profileValues(const QString& profileId) const;
+
+    // Streams with another profile's settings in this process only (a
+    // split-screen side). Nothing is activated, and save() is disabled until
+    // reload() so the stored profiles never change. False if it doesn't exist.
+    bool loadProfileForStream(const QString& profileId);
+
     void reload();
     // Versioned local integration contract; all writes use the same profile model as QML.
     QJsonObject integrationSnapshot() const;
@@ -383,4 +392,5 @@ private:
     QStringList m_ProfileNames;
     QString m_LastProfileError;
     bool m_ApplyingProfile = false;
+    bool m_StreamOnlyProfile = false;
 };

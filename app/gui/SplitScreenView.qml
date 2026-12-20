@@ -7,63 +7,32 @@ import SdlGamepadKeyNavigation 1.0
 import SplitScreenManager 1.0
 import SystemProperties 1.0
 
-// Split screen setup: first assign gamepads (and keyboard and mouse) to the
-// two sides, then choose a PC and app for each side.
-Flickable {
-    id: splitScreenView
+// Split screen setup on one screen. A highlight moves over a grid of
+// controls with the d-pad, left stick or arrow keys; A (Enter) chooses, B
+// (Escape) goes back, Start or Y starts. L1/R1 on a controller moves that
+// controller to the first or second side; choosing a control's chip cycles
+// its side, so one person can assign every control.
+FocusScope {
+    id: splitView
     objectName: qsTr("Split screen")
-
-    // 0: assign inputs, 1: choose PCs
-    property int step: 0
-    property bool active: false
-    property var hosts: []
-    property var appsBySide: [[], []]
-    readonly property bool vertical: SplitScreenManager.layout === 0
-
-    contentWidth: width
-    contentHeight: content.implicitHeight + 40
-    boundsBehavior: Flickable.StopAtBounds
-    clip: true
     focus: true
 
-    ScrollBar.vertical: ScrollBar {}
+    readonly property bool vertical: SplitScreenManager.layout === 0
 
-    function enterStep(newStep) {
-        if (step === 0 && active) {
-            SplitScreenManager.endAssignment()
-            SdlGamepadKeyNavigation.enable()
-        }
-        step = newStep
-        errorLabel.text = ""
-        if (step === 0) {
-            // Gamepads move themselves between sides; Qt navigation would
-            // turn the same presses into focus changes
-            SdlGamepadKeyNavigation.disable()
-            SplitScreenManager.beginAssignment()
-            keyboardMouseFocus.forceActiveFocus()
-        }
-        else {
-            hosts = SplitScreenManager.hosts(ComputerManager)
-            for (var side = 0; side < 2; side++) {
-                var combo = side === 0 ? firstHostCombo : secondHostCombo
-                var last = SplitScreenManager.lastHost(side)
-                var index = -1
-                for (var i = 0; i < hosts.length; i++) {
-                    if (hosts[i].uuid === last) {
-                        index = i
-                    }
-                }
-                if (index < 0 && hosts.length > side) {
-                    index = side
-                }
-                combo.currentIndex = index
-                refreshApps(side)
-            }
-            firstHostCombo.forceActiveFocus()
-        }
-    }
+    property bool active: false
+    property var hosts: []
+    property var profiles: []
+    property var sideHost: ["", ""]
+    property var sideApps: [[], []]
+    property var sideApp: [0, 0]
+    property var sideProfile: ["", ""]
+    property string errorText: ""
 
-    // A QML function, so labels rebind when the layout changes
+    property Item currentItem: null
+    // The highlighted chip's device: chips are recreated whenever a control
+    // changes side, so the highlight finds its chip again by this
+    property string currentDeviceId: ""
+
     function sideLabel(side) {
         if (vertical) {
             return side === 0 ? qsTr("Left") : qsTr("Right")
@@ -71,52 +40,203 @@ Flickable {
         return side === 0 ? qsTr("Top") : qsTr("Bottom")
     }
 
-    function hostUuid(side) {
-        var combo = side === 0 ? firstHostCombo : secondHostCombo
-        return combo.currentIndex >= 0 && combo.currentIndex < hosts.length ? hosts[combo.currentIndex].uuid : ""
+    function findById(list, id) {
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].id === id) {
+                return list[i]
+            }
+        }
+        return null
     }
 
-    function appId(side) {
-        var combo = side === 0 ? firstAppCombo : secondAppCombo
-        var apps = appsBySide[side]
-        return combo.currentIndex >= 0 && combo.currentIndex < apps.length ? apps[combo.currentIndex].id : 0
+    function nameOf(list, id, fallback) {
+        var entry = findById(list, id)
+        return entry ? entry.name : fallback
+    }
+
+    function countOnSide(side) {
+        return SplitScreenManager.devices.filter(function(device) { return device.side === side }).length
+    }
+
+    function setSideValue(property, side, value) {
+        var copy = splitView[property].slice()
+        copy[side] = value
+        splitView[property] = copy
+    }
+
+    // Choices are kept for next time as they are made
+    function remember(side) {
+        SplitScreenManager.rememberSide(side, sideHost[side], sideApp[side], sideProfile[side])
     }
 
     function refreshApps(side) {
-        var apps = SplitScreenManager.apps(ComputerManager, hostUuid(side))
-        var copy = appsBySide.slice()
-        copy[side] = apps
-        appsBySide = copy
-
-        var combo = side === 0 ? firstAppCombo : secondAppCombo
+        var apps = SplitScreenManager.apps(ComputerManager, sideHost[side])
+        setSideValue("sideApps", side, apps)
         var last = SplitScreenManager.lastApp(side)
-        var index = apps.length > 0 ? 0 : -1
-        for (var i = 0; i < apps.length; i++) {
-            if (apps[i].id === last) {
-                index = i
-            }
-        }
-        combo.currentIndex = index
+        setSideValue("sideApp", side, findById(apps, last) ? last : (apps.length > 0 ? apps[0].id : 0))
     }
 
-    function inputsOf(side) {
-        var names = []
-        var devices = SplitScreenManager.devices
-        for (var i = 0; i < devices.length; i++) {
-            if (devices[i].side === side) {
-                names.push(devices[i].name)
+    function refresh() {
+        hosts = SplitScreenManager.hosts(ComputerManager)
+        profiles = SplitScreenManager.profiles()
+        SplitScreenManager.setGamepads(SdlGamepadKeyNavigation.gamepads())
+
+        var chosen = ["", ""]
+        for (var side = 0; side < 2; side++) {
+            var last = SplitScreenManager.lastHost(side)
+            if (findById(hosts, last) && last !== chosen[0]) {
+                chosen[side] = last
+            }
+            else {
+                // Default to a PC the other side doesn't use
+                for (var i = 0; i < hosts.length; i++) {
+                    if (hosts[i].id !== chosen[0]) {
+                        chosen[side] = hosts[i].id
+                        break
+                    }
+                }
             }
         }
-        return names.length > 0 ? names.join(", ") : qsTr("No controls (view only)")
+        sideHost = chosen
+        refreshApps(0)
+        refreshApps(1)
+        sideProfile = [SplitScreenManager.lastProfile(0), SplitScreenManager.lastProfile(1)]
+        errorText = ""
+    }
+
+    function choosePc(side, row) {
+        var items = hosts.map(function(host) {
+            return { id: host.id, name: host.name, detail: host.online ? "" : qsTr("Offline") }
+        })
+        picker.choose(qsTr("PC for the %1 side").arg(sideLabel(side).toLowerCase()), items, sideHost[side], row, function(id) {
+            setSideValue("sideHost", side, id)
+            refreshApps(side)
+            remember(side)
+        })
+    }
+
+    function chooseApp(side, row) {
+        picker.choose(qsTr("App for the %1 side").arg(sideLabel(side).toLowerCase()), sideApps[side], sideApp[side], row, function(id) {
+            setSideValue("sideApp", side, id)
+            remember(side)
+        })
+    }
+
+    function chooseProfile(side, row) {
+        picker.choose(qsTr("Streaming profile for the %1 side").arg(sideLabel(side).toLowerCase()), profiles, sideProfile[side], row, function(id) {
+            setSideValue("sideProfile", side, id)
+            remember(side)
+        })
+    }
+
+    // The highlight grid, top to bottom. Empty rows are skipped.
+    function rows() {
+        var result = [
+            [layoutSideBySide, layoutTopBottom],
+            [firstCard.pcRow, secondCard.pcRow],
+            [firstCard.appRow, secondCard.appRow],
+            [firstCard.profileRow, secondCard.profileRow],
+            firstCard.chipItems().concat(secondCard.chipItems()),
+            unassignedChips(),
+            [backButton, startButton],
+        ]
+        return result.filter(function(row) { return row.length > 0 })
+    }
+
+    function unassignedChips() {
+        var items = []
+        for (var i = 0; i < unassignedRepeater.count; i++) {
+            var item = unassignedRepeater.itemAt(i)
+            if (item && item.visible) {
+                items.push(item)
+            }
+        }
+        return items
+    }
+
+    function centerX(item) {
+        return item.mapToItem(splitView, item.width / 2, 0).x
+    }
+
+    function locate(grid) {
+        for (var r = 0; r < grid.length; r++) {
+            var c = grid[r].indexOf(currentItem)
+            if (c >= 0) {
+                return { row: r, col: c }
+            }
+        }
+        return null
+    }
+
+    function move(dx, dy) {
+        var grid = rows()
+        var at = locate(grid)
+        if (!at) {
+            currentItem = firstCard.pcRow
+            return
+        }
+        if (dx !== 0) {
+            var col = at.col + dx
+            if (col >= 0 && col < grid[at.row].length) {
+                currentItem = grid[at.row][col]
+            }
+            return
+        }
+        var row = at.row + dy
+        if (row < 0 || row >= grid.length) {
+            return
+        }
+        // Stay in the same column of the screen where possible
+        var x = centerX(currentItem)
+        var best = grid[row][0]
+        for (var i = 1; i < grid[row].length; i++) {
+            if (Math.abs(centerX(grid[row][i]) - x) < Math.abs(centerX(best) - x)) {
+                best = grid[row][i]
+            }
+        }
+        currentItem = best
+    }
+
+    function ensureCurrentExists() {
+        if (currentItem && locate(rows())) {
+            return
+        }
+        // A chip that moved to another side: follow it there
+        if (currentDeviceId !== "") {
+            var chips = firstCard.chipItems().concat(secondCard.chipItems(), unassignedChips())
+            for (var i = 0; i < chips.length; i++) {
+                if (chips[i].device.id === currentDeviceId) {
+                    currentItem = chips[i]
+                    return
+                }
+            }
+        }
+        currentItem = firstCard.pcRow
+    }
+
+    onCurrentItemChanged: {
+        // Keep the highlighted control in view
+        if (!currentItem) {
+            return
+        }
+        currentDeviceId = currentItem.device !== undefined ? currentItem.device.id : ""
+        var y = currentItem.mapToItem(content, 0, 0).y
+        if (y < flick.contentY) {
+            flick.contentY = Math.max(0, y - 20)
+        }
+        else if (y + currentItem.height > flick.contentY + flick.height) {
+            flick.contentY = Math.min(flick.contentHeight - flick.height, y + currentItem.height - flick.height + 20)
+        }
     }
 
     function startSession() {
-        var error = SplitScreenManager.validate(hostUuid(0), appId(0), hostUuid(1), appId(1))
+        var error = SplitScreenManager.validate(sideHost[0], sideApp[0], sideHost[1], sideApp[1])
         if (error) {
-            errorLabel.text = error
+            errorText = error
+            currentItem = startButton
             return
         }
-        errorLabel.text = ""
+        errorText = ""
 
         // The SDL window needs SDL video to itself, and the children need the
         // gamepads to themselves
@@ -132,7 +252,8 @@ Flickable {
         interval: 100
         onTriggered: {
             var error = SplitScreenManager.start(ComputerManager, window,
-                                                 hostUuid(0), appId(0), hostUuid(1), appId(1))
+                                                 sideHost[0], sideApp[0], sideProfile[0],
+                                                 sideHost[1], sideApp[1], sideProfile[1])
             window.visible = true
             toolBar.visible = true
             SdlGamepadKeyNavigation.enable()
@@ -145,320 +266,292 @@ Flickable {
 
     StackView.onActivated: {
         active = true
-        enterStep(0)
+        SdlGamepadKeyNavigation.setUiNavMode(false)
+        refresh()
+        ensureCurrentExists()
     }
 
     StackView.onDeactivating: {
-        if (step === 0) {
-            SplitScreenManager.endAssignment()
-            SdlGamepadKeyNavigation.enable()
-        }
         active = false
     }
 
     Connections {
-        target: SplitScreenManager
-        function onGamepadAccept() {
-            if (splitScreenView.active && splitScreenView.step === 0) {
-                enterStep(1)
+        target: SdlGamepadKeyNavigation
+        function onShoulderPressed(id, direction) {
+            if (splitView.active && !picker.opened) {
+                SplitScreenManager.moveDevice(id, direction)
+                SdlGamepadKeyNavigation.identifyGamepad(id)
             }
         }
-        function onGamepadBack() {
-            if (splitScreenView.active && splitScreenView.step === 0) {
-                goBack()
+        function onGamepadsChanged() {
+            if (splitView.active) {
+                SplitScreenManager.setGamepads(SdlGamepadKeyNavigation.gamepads())
             }
         }
     }
 
-    ColumnLayout {
-        id: content
-        x: 20
-        y: 20
-        width: splitScreenView.width - 40
-        spacing: 16
-
-        Label {
-            text: step === 0 ? qsTr("Step 1 of 2: assign controls") : qsTr("Step 2 of 2: choose a PC for each side")
-            font.pointSize: 18
-            wrapMode: Text.Wrap
-            Layout.fillWidth: true
+    Connections {
+        target: SplitScreenManager
+        function onDevicesChanged() {
+            // Chips move between rows; keep the highlight on a live control
+            Qt.callLater(splitView.ensureCurrentExists)
         }
+    }
 
-        // Step 1: layout and input assignment
-        RowLayout {
-            visible: step === 0
-            spacing: 10
+    Keys.onPressed: function(event) {
+        switch (event.key) {
+        case Qt.Key_Up: move(0, -1); break
+        case Qt.Key_Down: move(0, 1); break
+        case Qt.Key_Left: move(-1, 0); break
+        case Qt.Key_Right: move(1, 0); break
+        case Qt.Key_Return:
+        case Qt.Key_Enter:
+        case Qt.Key_Space:
+            if (currentItem) {
+                currentItem.activated()
+            }
+            break
+        case Qt.Key_Hangup:
+            // Start or Y on a controller
+            startSession()
+            break
+        default:
+            // Escape and Back go to the StackView, which goes back
+            return
+        }
+        event.accepted = true
+    }
 
-            Label {
-                text: qsTr("Layout:")
-                font.pointSize: 12
+    Flickable {
+        id: flick
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: content.implicitHeight + 40
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+
+        ScrollBar.vertical: ScrollBar {}
+
+        ColumnLayout {
+            id: content
+            x: 24
+            y: 20
+            width: flick.width - 48
+            spacing: 18
+
+            RowLayout {
+                spacing: 12
+
+                Label {
+                    text: qsTr("Layout")
+                    font.pointSize: 13
+                    opacity: 0.7
+                    Layout.rightMargin: 8
+                }
+                SplitScreenOptionButton {
+                    id: layoutSideBySide
+                    view: splitView
+                    text: qsTr("Side by side")
+                    selected: splitView.vertical
+                    onActivated: SplitScreenManager.layout = 0
+                }
+                SplitScreenOptionButton {
+                    id: layoutTopBottom
+                    view: splitView
+                    text: qsTr("Top and bottom")
+                    selected: !splitView.vertical
+                    onActivated: SplitScreenManager.layout = 1
+                }
             }
 
-            RadioButton {
-                id: verticalButton
-                text: qsTr("Side by side")
-                checked: splitScreenView.vertical
-                onClicked: SplitScreenManager.layout = 0
-                KeyNavigation.right: horizontalButton
-                KeyNavigation.down: keyboardMouseFocus
+            RowLayout {
+                spacing: 20
+                Layout.fillWidth: true
+
+                SplitScreenSideCard {
+                    id: firstCard
+                    view: splitView
+                    side: 0
+                }
+                SplitScreenSideCard {
+                    id: secondCard
+                    view: splitView
+                    side: 1
+                }
             }
 
-            RadioButton {
-                id: horizontalButton
-                text: qsTr("Top and bottom")
-                checked: !splitScreenView.vertical
-                onClicked: SplitScreenManager.layout = 1
-                KeyNavigation.left: verticalButton
-                KeyNavigation.down: keyboardMouseFocus
-            }
-        }
+            ColumnLayout {
+                spacing: 8
+                Layout.fillWidth: true
 
-        Label {
-            visible: step === 0
-            text: (splitScreenView.vertical ?
-                       qsTr("Press left or right on a controller's d-pad to move it to the side it will control.") :
-                       qsTr("Press up or down on a controller's d-pad to move it to the side it will control.")) +
-                  " " + qsTr("Use the arrow buttons or keys to move the keyboard and mouse. Press A or Next when everyone is ready.") +
-                  "\n" + qsTr("Each side streams at %1.").arg(SplitScreenManager.sideResolution)
-            font.pointSize: 12
-            wrapMode: Text.Wrap
-            Layout.fillWidth: true
-        }
-
-        // Three zones: first side, unassigned, second side. They run left to
-        // right for a side-by-side split and top to bottom otherwise, so a
-        // d-pad press moves a controller the way it looks.
-        GridLayout {
-            id: board
-            visible: step === 0
-            flow: splitScreenView.vertical ? GridLayout.LeftToRight : GridLayout.TopToBottom
-            columns: splitScreenView.vertical ? 3 : 1
-            rows: splitScreenView.vertical ? 1 : 3
-            columnSpacing: 10
-            rowSpacing: 10
-            Layout.fillWidth: true
-
-            Repeater {
-                model: [0, -1, 1]
-
-                delegate: Rectangle {
-                    property int zoneSide: modelData
-
-                    color: zoneSide === -1 ? "#20ffffff" : "#33C43E0C"
-                    radius: 6
+                Label {
+                    text: qsTr("Not assigned")
+                    font.pointSize: 12
+                    opacity: 0.7
+                }
+                Flow {
                     Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    Layout.minimumHeight: splitScreenView.vertical ? 140 : 80
-                    implicitHeight: zoneColumn.implicitHeight + 20
+                    spacing: 8
 
-                    Column {
-                        id: zoneColumn
-                        x: 10
-                        y: 10
-                        width: parent.width - 20
-                        spacing: 8
-
-                        Label {
-                            text: zoneSide === -1 ? qsTr("Not assigned") : splitScreenView.sideLabel(zoneSide)
-                            font.pointSize: 14
-                            font.bold: true
+                    Repeater {
+                        id: unassignedRepeater
+                        model: SplitScreenManager.devices
+                        delegate: SplitScreenDeviceChip {
+                            view: splitView
+                            device: modelData
+                            visible: modelData.side === -1
                         }
+                    }
 
-                        Repeater {
-                            model: SplitScreenManager.devices
-
-                            delegate: Rectangle {
-                                visible: modelData.side === zoneSide
-                                width: zoneColumn.width
-                                height: visible ? 44 : 0
-                                radius: 4
-                                color: modelData.keyboardMouse && keyboardMouseFocus.activeFocus ? "#C43E0C" : "#40000000"
-                                border.color: "#80ffffff"
-                                border.width: 1
-
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 4
-                                    anchors.rightMargin: 4
-
-                                    ToolButton {
-                                        text: splitScreenView.vertical ? "◀" : "▲"
-                                        enabled: modelData.side !== 0
-                                        focusPolicy: Qt.NoFocus
-                                        onClicked: SplitScreenManager.moveDevice(modelData.id, -1)
-                                    }
-
-                                    Label {
-                                        text: modelData.name
-                                        elide: Text.ElideRight
-                                        horizontalAlignment: Text.AlignHCenter
-                                        font.pointSize: 12
-                                        Layout.fillWidth: true
-                                    }
-
-                                    ToolButton {
-                                        text: splitScreenView.vertical ? "▶" : "▼"
-                                        enabled: modelData.side !== 1
-                                        focusPolicy: Qt.NoFocus
-                                        onClicked: SplitScreenManager.moveDevice(modelData.id, 1)
-                                    }
-                                }
-                            }
-                        }
+                    Label {
+                        visible: splitView.countOnSide(-1) === 0
+                        text: qsTr("Every control is assigned")
+                        font.pointSize: 11
+                        opacity: 0.6
+                        height: 40
+                        verticalAlignment: Text.AlignVCenter
                     }
                 }
             }
-        }
 
-        // Keyboard focus target that moves the keyboard and mouse
-        Item {
-            id: keyboardMouseFocus
-            visible: step === 0
-            focus: step === 0
-            Layout.preferredHeight: 0
-            Layout.preferredWidth: 0
-
-            Keys.onLeftPressed: if (splitScreenView.vertical) SplitScreenManager.moveDevice("keyboard-mouse", -1)
-            Keys.onRightPressed: if (splitScreenView.vertical) SplitScreenManager.moveDevice("keyboard-mouse", 1)
-            Keys.onUpPressed: {
-                if (splitScreenView.vertical) verticalButton.forceActiveFocus()
-                else SplitScreenManager.moveDevice("keyboard-mouse", -1)
-            }
-            Keys.onDownPressed: {
-                if (splitScreenView.vertical) nextButton.forceActiveFocus()
-                else SplitScreenManager.moveDevice("keyboard-mouse", 1)
-            }
-            Keys.onReturnPressed: enterStep(1)
-            Keys.onEnterPressed: enterStep(1)
-            KeyNavigation.tab: nextButton
-        }
-
-        Button {
-            id: nextButton
-            visible: step === 0
-            text: qsTr("Next")
-            highlighted: true
-            onClicked: enterStep(1)
-            Keys.onReturnPressed: clicked()
-            Keys.onEnterPressed: clicked()
-            KeyNavigation.up: keyboardMouseFocus
-        }
-
-        // Step 2: a PC and an app for each side
-        GridLayout {
-            visible: step === 1
-            columns: splitScreenView.vertical ? 2 : 1
-            columnSpacing: 20
-            rowSpacing: 20
-            Layout.fillWidth: true
-
-            SideGroup {
-                id: firstGroup
-                side: 0
-                downTarget: secondGroup.hostCombo
+            Label {
+                visible: splitView.errorText !== ""
+                text: splitView.errorText
+                color: "#ff8a65"
+                font.pointSize: 13
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
             }
 
-            SideGroup {
-                id: secondGroup
-                side: 1
-                downTarget: startButton
-            }
-        }
+            RowLayout {
+                spacing: 12
+                Layout.fillWidth: true
 
-        Label {
-            id: errorLabel
-            visible: text !== ""
-            color: "#ff8a65"
-            font.pointSize: 12
-            wrapMode: Text.Wrap
-            Layout.fillWidth: true
-        }
-
-        Label {
-            visible: step === 1
-            text: qsTr("Each player ends their own stream with Start+Select+L1+R1. Ctrl+Alt+Shift+Q ends both.")
-            font.pointSize: 11
-            wrapMode: Text.Wrap
-            Layout.fillWidth: true
-        }
-
-        RowLayout {
-            visible: step === 1
-            spacing: 10
-
-            Button {
-                id: backButton
-                text: qsTr("Back")
-                onClicked: enterStep(0)
-                Keys.onReturnPressed: clicked()
-                Keys.onEnterPressed: clicked()
-                KeyNavigation.right: startButton
+                SplitScreenOptionButton {
+                    id: backButton
+                    view: splitView
+                    text: qsTr("Back")
+                    onActivated: goBack()
+                }
+                SplitScreenOptionButton {
+                    id: startButton
+                    view: splitView
+                    text: qsTr("Start split screen")
+                    selected: true
+                    onActivated: splitView.startSession()
+                }
+                Item {
+                    Layout.fillWidth: true
+                }
             }
 
-            Button {
-                id: startButton
-                text: qsTr("Start")
-                highlighted: true
-                onClicked: startSession()
-                Keys.onReturnPressed: clicked()
-                Keys.onEnterPressed: clicked()
-                KeyNavigation.left: backButton
+            Label {
+                text: qsTr("A: choose  ·  B: back  ·  L1 / R1 on a controller: move it to the %1 / %2 side  ·  Start: start")
+                        .arg(splitView.sideLabel(0).toLowerCase()).arg(splitView.sideLabel(1).toLowerCase()) + "\n" +
+                      qsTr("While streaming, each player ends their own stream with Start+Select+L1+R1; Ctrl+Alt+Shift+Q ends both.")
+                font.pointSize: 11
+                opacity: 0.6
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
             }
         }
     }
 
-    readonly property var firstHostCombo: firstGroup.hostCombo
-    readonly property var secondHostCombo: secondGroup.hostCombo
-    readonly property var firstAppCombo: firstGroup.appCombo
-    readonly property var secondAppCombo: secondGroup.appCombo
+    // A list to choose from, for PCs, apps and profiles
+    Popup {
+        id: picker
 
-    component SideGroup: GroupBox {
-        property int side
-        property Item downTarget
-        property alias hostCombo: hostCombo
-        property alias appCombo: appCombo
+        property var items: []
+        property var callback: null
+        property Item returnTo: null
 
-        title: splitScreenView.sideLabel(side)
-        Layout.fillWidth: true
-        Layout.preferredWidth: 1
+        function choose(title, items, currentId, returnTo, callback) {
+            pickerTitle.text = title
+            picker.items = items
+            picker.callback = callback
+            picker.returnTo = returnTo
+            var index = 0
+            for (var i = 0; i < items.length; i++) {
+                if (items[i].id === currentId) {
+                    index = i
+                }
+            }
+            pickerList.currentIndex = items.length > 0 ? index : -1
+            open()
+        }
 
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 8
+        function accept(index) {
+            var cb = callback
+            var item = index >= 0 && index < items.length ? items[index] : null
+            close()
+            if (cb && item) {
+                cb(item.id)
+            }
+        }
+
+        x: (parent.width - width) / 2
+        y: (parent.height - height) / 2
+        width: Math.min(splitView.width * 0.7, 640)
+        height: Math.min(splitView.height * 0.8, pickerTitle.implicitHeight + Math.max(pickerList.contentHeight, 60) + 60)
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        onOpened: pickerList.forceActiveFocus()
+        onClosed: {
+            splitView.forceActiveFocus()
+            if (returnTo) {
+                splitView.currentItem = returnTo
+            }
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 12
 
             Label {
-                text: qsTr("PC")
-                font.pointSize: 12
-            }
-
-            ComboBox {
-                id: hostCombo
-                model: splitScreenView.hosts
-                textRole: "name"
+                id: pickerTitle
+                font.pointSize: 16
+                font.bold: true
+                elide: Text.ElideRight
                 Layout.fillWidth: true
-                onActivated: splitScreenView.refreshApps(side)
-                KeyNavigation.down: appCombo
             }
 
             Label {
-                text: qsTr("App")
-                font.pointSize: 12
+                visible: picker.items.length === 0
+                text: qsTr("Nothing to choose from yet")
+                font.pointSize: 13
+                opacity: 0.7
             }
 
-            ComboBox {
-                id: appCombo
-                model: splitScreenView.appsBySide[side]
-                textRole: "name"
+            ListView {
+                id: pickerList
+                model: picker.items
+                clip: true
+                focus: true
+                keyNavigationEnabled: true
+                highlightMoveDuration: 0
                 Layout.fillWidth: true
-                KeyNavigation.up: hostCombo
-                KeyNavigation.down: downTarget
-            }
+                Layout.fillHeight: true
 
-            Label {
-                text: qsTr("Controls: %1").arg(splitScreenView.inputsOf(side))
-                font.pointSize: 11
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
+                ScrollBar.vertical: ScrollBar {}
+
+                delegate: ItemDelegate {
+                    width: pickerList.width
+                    highlighted: ListView.isCurrentItem
+                    text: modelData.detail ? modelData.name + "  ·  " + modelData.detail : modelData.name
+                    font.pointSize: 14
+                    onClicked: picker.accept(index)
+                }
+
+                Keys.onReturnPressed: picker.accept(currentIndex)
+                Keys.onEnterPressed: picker.accept(currentIndex)
+                Keys.onSpacePressed: picker.accept(currentIndex)
+                // Start/Y and the sides mean nothing in the list
+                Keys.onPressed: function(event) {
+                    if (event.key === Qt.Key_Hangup || event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+                        event.accepted = true
+                    }
+                }
             }
         }
     }

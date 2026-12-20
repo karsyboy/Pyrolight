@@ -397,6 +397,45 @@ private slots:
         QCOMPARE(m_Preferences->width, 1920);
     }
 
+    void splitScreenSideProfilesLeaveStoredProfilesAlone()
+    {
+        QVERIFY(m_Preferences->createProfile(QStringLiteral("Handheld")));
+        const QString handheldId = m_Preferences->activeProfileId();
+        m_Preferences->width = 1280;
+        m_Preferences->height = 720;
+        m_Preferences->fps = 30;
+        m_Preferences->save();
+        QVERIFY(m_Preferences->activateProfile(QStringLiteral("default")));
+
+        // Reading another profile leaves the active one in place
+        const QVariantMap values = m_Preferences->profileValues(handheldId);
+        QCOMPARE(values.value(QStringLiteral("width")).toInt(), 1280);
+        QCOMPARE(values.value(QStringLiteral("height")).toInt(), 720);
+        QCOMPARE(values.value(QStringLiteral("fps")).toInt(), 30);
+        QCOMPARE(m_Preferences->width, 1920);
+        QVERIFY(m_Preferences->profileValues(QStringLiteral("missing")).isEmpty());
+
+        // A split-screen side streams with it without activating or saving it
+        QVERIFY(!m_Preferences->loadProfileForStream(QStringLiteral("missing")));
+        QVERIFY(m_Preferences->loadProfileForStream(handheldId));
+        QCOMPARE(m_Preferences->width, 1280);
+        QCOMPARE(m_Preferences->fps, 30);
+        QCOMPARE(m_Preferences->activeProfileId(), QStringLiteral("default"));
+        m_Preferences->width = 640;
+        m_Preferences->save();
+
+        m_Preferences->reload();
+        QCOMPARE(m_Preferences->activeProfileId(), QStringLiteral("default"));
+        QCOMPARE(m_Preferences->width, 1920);
+        QCOMPARE(m_Preferences->profileValues(handheldId).value(QStringLiteral("width")).toInt(), 1280);
+
+        // After reload() the active profile saves again
+        m_Preferences->fps = 120;
+        m_Preferences->save();
+        m_Preferences->reload();
+        QCOMPARE(m_Preferences->fps, 120);
+    }
+
 private:
     QTemporaryDir m_SettingsDirectory;
     StreamingPreferences* m_Preferences = nullptr;

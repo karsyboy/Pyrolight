@@ -26,7 +26,8 @@ video in a third:
 | `app/streaming/splitscreen/splitframeexporter.*` | Child render path: render into a free shared image and publish it |
 | `app/streaming/splitscreen/splitcompositor.*` | Parent swapchain, imports, composition, status text |
 | `app/streaming/splitscreen/splitsessionhost.*` | Parent window, child spawn and shutdown, input forwarding |
-| `app/gui/splitscreenmanager.*`, `app/gui/SplitScreenView.qml` | Setup UI: input assignment, layout, PC and app per side |
+| `app/gui/splitscreenmanager.*`, `app/gui/SplitScreen*.qml` | Setup view: layout, PC, app and streaming profile per side, control assignment |
+| `app/gui/sdlgamepadkeynavigation.*` | Menu navigation for the setup view; reports which gamepad pressed L1/R1 and rumbles it |
 
 ### Children
 
@@ -40,6 +41,13 @@ closed):
 | `PYROLIGHT_SPLIT_SIDE` | `0` (left/top) or `1` (right/bottom); also tags log lines `[split0]`/`[split1]` |
 | `PYROLIGHT_SPLIT_DEVICE_UUID` | The compositor's `VkPhysicalDeviceIDProperties::deviceUUID` (hex) |
 | `PYROLIGHT_SPLIT_GAMEPADS` | Newline-separated SDL device paths of this side's gamepads |
+| `PYROLIGHT_SPLIT_PROFILE` | The streaming profile ID this side uses (absent: the active profile) |
+
+A side streams with its own streaming profile. The child loads it with
+`StreamingPreferences::loadProfileForStream()` before its command-line options
+apply: in memory only, without activating it, and with `save()` disabled, so the
+stored profiles never change. The parent saves pending preference edits before
+starting the children, which read the profiles from storage.
 
 A child shows no Qt window and reports progress and errors to the parent
 instead. It always streams windowed, SDR, with V-Sync, frame pacing and VRR off
@@ -50,8 +58,8 @@ EOF ends the stream).
 
 ### Frames
 
-Each side's stream resolution is the configured streaming resolution cut in
-half along the divider (width for side by side, height for top and bottom),
+Each side's stream resolution is its profile's resolution cut in half along the
+divider (width for side by side, height for top and bottom),
 rounded down to even dimensions. The child renders at that size and the parent
 scales it into its half, preserving the aspect ratio (a mismatch under 1%, from
 the divider, is stretched instead of letterboxed).
@@ -72,13 +80,19 @@ the divider, is stretched instead of letterboxed).
 - The parent keeps the newest frame per side. Replacing an unshown frame
   returns it at once; replacing a shown one holds it on the parent's queue and
   returns it (`Release`) once a timeline semaphore says the GPU is done.
-- The compositor prefers Mailbox presentation (FIFO otherwise), draws each side
-  with `pl_render_image` into its half, a divider, and status text
-  (SDL_ttf) on sides without video. It does not draw while minimized.
+- The compositor prefers Mailbox presentation (FIFO otherwise). It clears the
+  window to black and draws each side with `pl_render_image` into its half,
+  leaving the divider as an unlit gap, and status text (SDL_ttf) on sides
+  without video. It does not draw while minimized.
+- Nothing static stays lit, for OLED panels: the divider and letterboxing are
+  pure black (0,0,0), and a side that ended or failed shows why for 20 seconds,
+  then goes black.
 
 ### Input
 
-- **Gamepads** are assigned in the setup view by SDL device path. Each child
+- **Gamepads** are assigned in the setup view by SDL device path:
+  `SdlGamepadKeyNavigation` keeps navigating the menu and reports L1/R1 with
+  the pressing gamepad's path. Each child
   opens only its own (`SdlInputHandler`'s device filter and attached-gamepad
   mask), so the other side never touches their lights, rumble or HIDAPI state,
   and each host sees its players from slot 0. Assign gamepads before starting:
@@ -109,15 +123,34 @@ Children are spawned with `posix_spawn` from `QCoreApplication::applicationFileP
 and inherit the environment, so in the AppImage they use the mounted payload and
 the libraries AppRun selected.
 
+### Setup view
+
+One screen, built for a controller and usable with keyboard and mouse:
+
+| Input | Action |
+| --- | --- |
+| D-pad, left stick, arrow keys | Move the highlight through a fixed grid: layout, PC, app and profile rows (one column per side), each side's controls, unassigned controls, Back and Start |
+| A, Enter | Choose: open a list (PC, app, profile), cycle a control's side, press a button |
+| B, Escape | Close a list, or leave the view |
+| Start, Y | Start split screen |
+| L1 / R1 on a gamepad | Move that gamepad to the first / second side (it rumbles) |
+
+Both side cards always sit side by side; with **Top and bottom** they are
+labelled Top and Bottom. The highlight follows a control that changes side. The
+choices of PC, app and profile per side, the layout and the keyboard and mouse
+side are remembered.
+
 ## Command line
 
 ```sh
 pyrolight splitscreen <host1> <app1> <host2> <app2> [--layout side-by-side|top-bottom] \
-  [--keyboard-mouse first|second|none] [--resolution WxH] [--fps N] [--bitrate KBPS] [--video-codec CODEC]
+  [--keyboard-mouse first|second|none] [--first-profile NAME] [--second-profile NAME] \
+  [--resolution WxH] [--fps N] [--bitrate KBPS] [--video-codec CODEC]
 ```
 
-Hosts and apps are given as for `stream`. `--resolution` is the resolution to
-cut in half (default: the saved setting); `--bitrate` applies to each side.
+Hosts and apps are given as for `stream`, profiles by name or ID (default: the
+active profile). `--resolution` replaces both profiles' resolution before it is
+cut in half; `--fps`, `--bitrate` and `--video-codec` apply to both sides.
 Gamepads are assigned in connection order: first to the first side, second to
 the second, and so on.
 

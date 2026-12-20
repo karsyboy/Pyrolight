@@ -7,6 +7,8 @@
 #include "streaming/session.h"
 #include "streaming/splitscreen/splitsessionhost.h"
 
+#include "SDL_compat.h"
+
 #include <QGuiApplication>
 #include <QScreen>
 #include <QSettings>
@@ -19,9 +21,11 @@ namespace {
 const char* const k_KeyboardMouseId = "keyboard-mouse";
 const char* const k_SettingsGroup = "splitscreen";
 
-// Left stick deflection that moves a gamepad, and the repeat delay
-constexpr int k_StickThreshold = 24000;
-constexpr Uint32 k_StickRepeatMs = 350;
+QString settingKey(const char* name, int side = -1)
+{
+    return side < 0 ? QString("%1/%2").arg(k_SettingsGroup, name)
+                    : QString("%1/%2%3").arg(k_SettingsGroup, name).arg(side);
+}
 
 }
 
@@ -30,17 +34,8 @@ SplitScreenManager::SplitScreenManager(StreamingPreferences* preferences, QObjec
     m_Preferences(preferences)
 {
     QSettings settings;
-    settings.beginGroup(k_SettingsGroup);
-    m_Layout = settings.value("layout", 0).toInt() == 1 ? 1 : 0;
-    m_Sides[k_KeyboardMouseId] = qBound(-1, settings.value("keyboardMouseSide", -1).toInt(), 1);
-
-    m_PollTimer.setInterval(16);
-    connect(&m_PollTimer, &QTimer::timeout, this, &SplitScreenManager::pollGamepads);
-}
-
-SplitScreenManager::~SplitScreenManager()
-{
-    endAssignment();
+    m_Layout = settings.value(settingKey("layout"), 0).toInt() == 1 ? 1 : 0;
+    m_Sides[k_KeyboardMouseId] = qBound(-1, settings.value(settingKey("keyboardMouseSide"), -1).toInt(), 1);
 }
 
 void SplitScreenManager::setLayout(int layout)
@@ -48,8 +43,7 @@ void SplitScreenManager::setLayout(int layout)
     layout = layout == 1 ? 1 : 0;
     if (layout != m_Layout) {
         m_Layout = layout;
-        QSettings settings;
-        settings.setValue(QString(k_SettingsGroup) + "/layout", m_Layout);
+        QSettings().setValue(settingKey("layout"), m_Layout);
         emit layoutChanged();
     }
 }
@@ -57,28 +51,63 @@ void SplitScreenManager::setLayout(int layout)
 QVariantList SplitScreenManager::devices() const
 {
     QVariantList list;
+    for (const Gamepad& gamepad : m_Gamepads) {
+        list.append(QVariantMap {
+            { "id", gamepad.id },
+            { "name", gamepad.name },
+            { "keyboardMouse", false },
+            { "side", m_Sides.value(gamepad.id, -1) },
+        });
+    }
     list.append(QVariantMap {
         { "id", k_KeyboardMouseId },
         { "name", tr("Keyboard and mouse") },
         { "keyboardMouse", true },
         { "side", m_Sides.value(k_KeyboardMouseId, -1) },
     });
-    for (const Device& device : m_Gamepads) {
-        list.append(QVariantMap {
-            { "id", device.id },
-            { "name", device.name },
-            { "keyboardMouse", false },
-            { "side", m_Sides.value(device.id, -1) },
-        });
-    }
     return list;
 }
 
-QString SplitScreenManager::sideResolution() const
+void SplitScreenManager::setGamepads(const QVariantList& gamepads)
 {
-    int width, height;
-    SplitScreen::sideStreamSize((SplitScreen::Layout)m_Layout, m_Preferences->width, m_Preferences->height, width, height);
-    return QString("%1x%2").arg(width).arg(height);
+    m_Gamepads.clear();
+    for (const QVariant& gamepad : gamepads) {
+        const QVariantMap map = gamepad.toMap();
+        const QString id = map.value("id").toString();
+        if (!id.isEmpty()) {
+            m_Gamepads.append({ id, map.value("name").toString() });
+        }
+    }
+    emit devicesChanged();
+}
+
+void SplitScreenManager::setSide(const QString& id, int side)
+{
+    m_Sides[id] = side;
+    if (id == k_KeyboardMouseId) {
+        QSettings().setValue(settingKey("keyboardMouseSide"), side);
+    }
+    emit devicesChanged();
+}
+
+void SplitScreenManager::moveDevice(const QString& id, int direction)
+{
+    if (direction == 0) {
+        return;
+    }
+    const int side = m_Sides.value(id, -1);
+    if (direction < 0) {
+        setSide(id, side == 1 ? -1 : 0);
+    }
+    else {
+        setSide(id, side == 0 ? -1 : 1);
+    }
+}
+
+void SplitScreenManager::cycleDevice(const QString& id)
+{
+    const int side = m_Sides.value(id, -1);
+    setSide(id, side == -1 ? 0 : side == 0 ? 1 : -1);
 }
 
 QVariantList SplitScreenManager::hosts(ComputerManager* manager) const
@@ -98,7 +127,7 @@ QVariantList SplitScreenManager::hosts(ComputerManager* manager) const
             continue;
         }
         list.append(QVariantMap {
-            { "uuid", computer->uuid },
+            { "id", computer->uuid },
             { "name", computer->name },
             { "online", computer->state == NvComputer::CS_ONLINE },
         });
@@ -128,6 +157,50 @@ QVariantList SplitScreenManager::apps(ComputerManager* manager, const QString& u
     return list;
 }
 
+QVariantList SplitScreenManager::profiles() const
+{
+    QVariantList list;
+    const QStringList ids = m_Preferences->profileIds();
+    const QStringList names = m_Preferences->profileNames();
+    for (int i = 0; i < ids.size() && i < names.size(); i++) {
+        list.append(QVariantMap { { "id", ids[i] }, { "name", names[i] } });
+    }
+    return list;
+}
+
+void SplitScreenManager::sideSize(StreamingPreferences* preferences, const QString& profileId,
+                                  SplitScreen::Layout layout, int& width, int& height)
+{
+    QVariantMap values = preferences->profileValues(profileId.isEmpty() ? preferences->activeProfileId() : profileId);
+    const int profileWidth = values.value("width", preferences->width).toInt();
+    const int profileHeight = values.value("height", preferences->height).toInt();
+    SplitScreen::sideStreamSize(layout, profileWidth, profileHeight, width, height);
+}
+
+QString SplitScreenManager::profileSummary(const QString& profileId, int layout) const
+{
+    const QVariantMap values = m_Preferences->profileValues(profileId);
+    if (values.isEmpty()) {
+        return QString();
+    }
+
+    int width, height;
+    sideSize(m_Preferences, profileId, layout == 1 ? SplitScreen::Layout::Horizontal : SplitScreen::Layout::Vertical,
+             width, height);
+
+    QString codec;
+    switch (values.value("videocfg").toInt()) {
+    case StreamingPreferences::VCC_FORCE_H264: codec = "H.264"; break;
+    case StreamingPreferences::VCC_FORCE_HEVC:
+    case StreamingPreferences::VCC_FORCE_HEVC_HDR_DEPRECATED: codec = "HEVC"; break;
+    case StreamingPreferences::VCC_FORCE_AV1: codec = "AV1"; break;
+    case StreamingPreferences::VCC_FORCE_PYROWAVE: codec = "PyroWave"; break;
+    default: codec = tr("Automatic codec"); break;
+    }
+
+    return tr("%1x%2 · %3 FPS · %4").arg(width).arg(height).arg(values.value("fps").toInt()).arg(codec);
+}
+
 QString SplitScreenManager::nameOfHost(ComputerManager* manager, const QString& uuid) const
 {
     for (NvComputer* computer : manager->getComputers()) {
@@ -152,242 +225,29 @@ QString SplitScreenManager::nameOfApp(ComputerManager* manager, const QString& u
 
 QString SplitScreenManager::lastHost(int side) const
 {
-    QSettings settings;
-    return settings.value(QString("%1/host%2").arg(k_SettingsGroup).arg(side)).toString();
+    return QSettings().value(settingKey("host", side)).toString();
 }
 
 int SplitScreenManager::lastApp(int side) const
 {
+    return QSettings().value(settingKey("app", side), 0).toInt();
+}
+
+QString SplitScreenManager::lastProfile(int side) const
+{
+    const QString profile = QSettings().value(settingKey("profile", side)).toString();
+    return m_Preferences->profileIds().contains(profile) ? profile : m_Preferences->activeProfileId();
+}
+
+void SplitScreenManager::rememberSide(int side, const QString& host, int app, const QString& profile)
+{
+    if (side < 0 || side >= SplitScreen::kSideCount) {
+        return;
+    }
     QSettings settings;
-    return settings.value(QString("%1/app%2").arg(k_SettingsGroup).arg(side), 0).toInt();
-}
-
-void SplitScreenManager::openGamepad(int deviceIndex)
-{
-    if (!SDL_IsGameController(deviceIndex)) {
-        return;
-    }
-
-    const SDL_JoystickID instanceId = SDL_JoystickGetDeviceInstanceID(deviceIndex);
-    for (const Device& device : m_Gamepads) {
-        if (device.instanceId == instanceId) {
-            return;
-        }
-    }
-
-    // Children identify their gamepads by the same SDL device path
-    const char* path = SDL_GameControllerPathForIndex(deviceIndex);
-    if (path == nullptr || path[0] == 0) {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
-                    "Split screen: gamepad %d has no device path and cannot be assigned", deviceIndex);
-        return;
-    }
-
-    SDL_GameController* controller = SDL_GameControllerOpen(deviceIndex);
-    if (!controller) {
-        return;
-    }
-
-    // Replace a stale entry for the same device (reconnected)
-    for (int i = 0; i < m_Gamepads.size(); i++) {
-        if (m_Gamepads[i].id == path) {
-            if (m_Gamepads[i].controller) {
-                SDL_GameControllerClose(m_Gamepads[i].controller);
-            }
-            m_Gamepads.removeAt(i);
-            break;
-        }
-    }
-
-    Device device;
-    device.id = QString::fromUtf8(path);
-    const char* name = SDL_GameControllerName(controller);
-    device.name = name ? QString::fromUtf8(name) : tr("Gamepad");
-    device.instanceId = instanceId;
-    device.controller = controller;
-    m_Gamepads.append(device);
-}
-
-void SplitScreenManager::closeGamepads()
-{
-    for (Device& device : m_Gamepads) {
-        if (device.controller) {
-            SDL_GameControllerClose(device.controller);
-            device.controller = nullptr;
-            device.instanceId = -1;
-        }
-    }
-}
-
-void SplitScreenManager::beginAssignment()
-{
-    if (m_Assigning) {
-        return;
-    }
-    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
-                     "SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) failed: %s", SDL_GetError());
-        return;
-    }
-    m_Assigning = true;
-
-    MappingManager mappingManager;
-    mappingManager.applyMappings();
-
-    SDL_PumpEvents();
-    SDL_FlushEvents(SDL_JOYAXISMOTION, SDL_CONTROLLERDEVICEREMAPPED);
-
-    // Only gamepads attached now (or later, while assigning) are listed
-    m_Gamepads.clear();
-    for (int i = 0; i < SDL_NumJoysticks(); i++) {
-        openGamepad(i);
-    }
-    m_LastAxisMove.clear();
-    m_PollTimer.start();
-    emit devicesChanged();
-}
-
-void SplitScreenManager::endAssignment()
-{
-    if (!m_Assigning) {
-        return;
-    }
-    m_Assigning = false;
-    m_PollTimer.stop();
-    closeGamepads();
-    SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
-    SDL_FlushEvents(SDL_JOYAXISMOTION, SDL_CONTROLLERDEVICEREMAPPED);
-}
-
-void SplitScreenManager::move(const QString& id, int direction)
-{
-    int side = m_Sides.value(id, -1);
-    if (direction < 0) {
-        side = side == 1 ? -1 : 0;
-    }
-    else if (direction > 0) {
-        side = side == 0 ? -1 : 1;
-    }
-    else {
-        return;
-    }
-
-    m_Sides[id] = side;
-    if (id == k_KeyboardMouseId) {
-        QSettings settings;
-        settings.setValue(QString(k_SettingsGroup) + "/keyboardMouseSide", side);
-    }
-    emit devicesChanged();
-}
-
-void SplitScreenManager::moveDevice(const QString& id, int direction)
-{
-    move(id, direction);
-}
-
-bool SplitScreenManager::hasAssignedInput() const
-{
-    if (m_Sides.value(k_KeyboardMouseId, -1) >= 0) {
-        return true;
-    }
-    for (const Device& device : m_Gamepads) {
-        if (m_Sides.value(device.id, -1) >= 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
-void SplitScreenManager::pollGamepads()
-{
-    SDL_PumpEvents();
-
-    bool changed = false;
-    SDL_Event event;
-    while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERDEVICEREMAPPED) > 0) {
-        switch (event.type) {
-        case SDL_CONTROLLERDEVICEADDED:
-            openGamepad(event.cdevice.which);
-            changed = true;
-            break;
-
-        case SDL_CONTROLLERDEVICEREMOVED:
-            for (int i = 0; i < m_Gamepads.size(); i++) {
-                if (m_Gamepads[i].instanceId == event.cdevice.which) {
-                    SDL_GameControllerClose(m_Gamepads[i].controller);
-                    m_Gamepads.removeAt(i);
-                    changed = true;
-                    break;
-                }
-            }
-            break;
-
-        case SDL_CONTROLLERBUTTONDOWN: {
-            const Device* device = nullptr;
-            for (const Device& candidate : m_Gamepads) {
-                if (candidate.instanceId == event.cbutton.which) {
-                    device = &candidate;
-                    break;
-                }
-            }
-            if (!device) {
-                break;
-            }
-            const QString id = device->id;
-            switch (event.cbutton.button) {
-            case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
-                if (m_Layout == 0) move(id, -1);
-                break;
-            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
-                if (m_Layout == 0) move(id, 1);
-                break;
-            case SDL_CONTROLLER_BUTTON_DPAD_UP:
-                if (m_Layout == 1) move(id, -1);
-                break;
-            case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
-                if (m_Layout == 1) move(id, 1);
-                break;
-            case SDL_CONTROLLER_BUTTON_A:
-                emit gamepadAccept();
-                break;
-            case SDL_CONTROLLER_BUTTON_B:
-                emit gamepadBack();
-                break;
-            }
-            break;
-        }
-
-        case SDL_CONTROLLERAXISMOTION: {
-            const Uint8 axis = m_Layout == 0 ? SDL_CONTROLLER_AXIS_LEFTX : SDL_CONTROLLER_AXIS_LEFTY;
-            if (event.caxis.axis != axis || std::abs((int)event.caxis.value) < k_StickThreshold) {
-                break;
-            }
-            const Uint32 now = SDL_GetTicks();
-            if (m_LastAxisMove.contains(event.caxis.which) &&
-                    now - m_LastAxisMove.value(event.caxis.which) < k_StickRepeatMs) {
-                break;
-            }
-            for (const Device& device : m_Gamepads) {
-                if (device.instanceId == event.caxis.which) {
-                    m_LastAxisMove[event.caxis.which] = now;
-                    move(device.id, event.caxis.value < 0 ? -1 : 1);
-                    break;
-                }
-            }
-            break;
-        }
-        }
-    }
-
-    // Raw joystick events are not used here; don't let them pile up
-    SDL_FlushEvents(SDL_JOYAXISMOTION, SDL_JOYDEVICEREMOVED);
-#if SDL_VERSION_ATLEAST(2, 24, 0)
-    SDL_FlushEvent(SDL_JOYBATTERYUPDATED);
-#endif
-
-    if (changed) {
-        emit devicesChanged();
-    }
+    settings.setValue(settingKey("host", side), host);
+    settings.setValue(settingKey("app", side), app);
+    settings.setValue(settingKey("profile", side), profile);
 }
 
 QString SplitScreenManager::validate(const QString& firstHost, int firstApp,
@@ -406,8 +266,8 @@ QString SplitScreenManager::validate(const QString& firstHost, int firstApp,
 }
 
 QString SplitScreenManager::start(ComputerManager* manager, QObject* qtWindow,
-                                  const QString& firstHost, int firstApp,
-                                  const QString& secondHost, int secondApp)
+                                  const QString& firstHost, int firstApp, const QString& firstProfile,
+                                  const QString& secondHost, int secondApp, const QString& secondProfile)
 {
     QString error = validate(firstHost, firstApp, secondHost, secondApp);
     if (!error.isEmpty() || !manager) {
@@ -417,35 +277,39 @@ QString SplitScreenManager::start(ComputerManager* manager, QObject* qtWindow,
         return tr("A stream is already running.");
     }
 
-    endAssignment();
+    const QString hostIds[2] = { firstHost, secondHost };
+    const int appIds[2] = { firstApp, secondApp };
+    const QString profileIds[2] = { firstProfile, secondProfile };
 
     QSettings settings;
-    settings.beginGroup(k_SettingsGroup);
-    settings.setValue("host0", firstHost);
-    settings.setValue("app0", firstApp);
-    settings.setValue("host1", secondHost);
-    settings.setValue("app1", secondApp);
-    settings.endGroup();
+    for (int i = 0; i < SplitScreen::kSideCount; i++) {
+        settings.setValue(settingKey("host", i), hostIds[i]);
+        settings.setValue(settingKey("app", i), appIds[i]);
+        settings.setValue(settingKey("profile", i), profileIds[i]);
+    }
+
+    // The sides read their profiles from storage: include unsaved edits
+    m_Preferences->save();
+    settings.sync();
 
     SplitScreen::SessionConfig config;
     config.layout = (SplitScreen::Layout)m_Layout;
-    const QString hostIds[2] = { firstHost, secondHost };
-    const int appIds[2] = { firstApp, secondApp };
     for (int i = 0; i < SplitScreen::kSideCount; i++) {
-        config.sides[i].hostUuid = hostIds[i];
-        config.sides[i].hostName = nameOfHost(manager, hostIds[i]);
-        config.sides[i].appId = appIds[i];
-        config.sides[i].appName = nameOfApp(manager, hostIds[i], appIds[i]);
+        SplitScreen::SideConfig& side = config.sides[i];
+        side.hostUuid = hostIds[i];
+        side.hostName = nameOfHost(manager, hostIds[i]);
+        side.appId = appIds[i];
+        side.appName = nameOfApp(manager, hostIds[i], appIds[i]);
+        side.profileId = profileIds[i];
+        sideSize(m_Preferences, profileIds[i], config.layout, side.streamWidth, side.streamHeight);
     }
-    for (const Device& device : m_Gamepads) {
-        const int side = m_Sides.value(device.id, -1);
+    for (const Gamepad& gamepad : m_Gamepads) {
+        const int side = m_Sides.value(gamepad.id, -1);
         if (side >= 0) {
-            config.sides[side].gamepadPaths.append(device.id);
+            config.sides[side].gamepadPaths.append(gamepad.id);
         }
     }
     config.keyboardMouseSide = m_Sides.value(k_KeyboardMouseId, -1);
-    SplitScreen::sideStreamSize(config.layout, m_Preferences->width, m_Preferences->height,
-                                config.streamWidth, config.streamHeight);
 
     QWindow* window = qobject_cast<QWindow*>(qtWindow);
     QScreen* screen = window && window->screen() ? window->screen() : QGuiApplication::primaryScreen();
@@ -457,22 +321,51 @@ QString SplitScreenManager::start(ComputerManager* manager, QObject* qtWindow,
     return host.run();
 }
 
-SplitScreen::SessionConfig SplitScreenManager::configFromCommandLine(const SplitScreenCommandLineParser& parser,
-                                                                    StreamingPreferences* preferences)
+QString SplitScreenManager::findProfile(StreamingPreferences* preferences, const QString& idOrName)
 {
-    SplitScreen::SessionConfig config;
+    const QStringList ids = preferences->profileIds();
+    const QStringList names = preferences->profileNames();
+    if (ids.contains(idOrName)) {
+        return idOrName;
+    }
+    for (int i = 0; i < ids.size() && i < names.size(); i++) {
+        if (names[i].compare(idOrName, Qt::CaseInsensitive) == 0) {
+            return ids[i];
+        }
+    }
+    return QString();
+}
+
+bool SplitScreenManager::configFromCommandLine(const SplitScreenCommandLineParser& parser,
+                                               StreamingPreferences* preferences,
+                                               SplitScreen::SessionConfig& config, QString& error)
+{
+    config = SplitScreen::SessionConfig();
     config.layout = (SplitScreen::Layout)parser.layout();
     for (int i = 0; i < SplitScreen::kSideCount; i++) {
-        config.sides[i].hostUuid = parser.getHost(i);
-        config.sides[i].hostName = parser.getHost(i);
-        config.sides[i].appName = parser.getAppName(i);
+        SplitScreen::SideConfig& side = config.sides[i];
+        side.hostUuid = parser.getHost(i);
+        side.hostName = parser.getHost(i);
+        side.appName = parser.getAppName(i);
+
+        if (!parser.getProfile(i).isEmpty()) {
+            side.profileId = findProfile(preferences, parser.getProfile(i));
+            if (side.profileId.isEmpty()) {
+                error = QString("Unknown streaming profile: %1").arg(parser.getProfile(i));
+                return false;
+            }
+        }
+
+        if (parser.width() > 0 && parser.height() > 0) {
+            SplitScreen::sideStreamSize(config.layout, parser.width(), parser.height(),
+                                        side.streamWidth, side.streamHeight);
+        }
+        else {
+            sideSize(preferences, side.profileId, config.layout, side.streamWidth, side.streamHeight);
+        }
     }
     config.keyboardMouseSide = parser.keyboardMouseSide();
     config.streamArguments = parser.streamArguments();
-    SplitScreen::sideStreamSize(config.layout,
-                                parser.width() > 0 ? parser.width() : preferences->width,
-                                parser.height() > 0 ? parser.height() : preferences->height,
-                                config.streamWidth, config.streamHeight);
     if (QScreen* screen = QGuiApplication::primaryScreen()) {
         config.screenGeometry = screen->geometry();
     }
@@ -492,5 +385,5 @@ SplitScreen::SessionConfig SplitScreenManager::configFromCommandLine(const Split
         SDL_FlushEvents(SDL_JOYAXISMOTION, SDL_CONTROLLERDEVICEREMAPPED);
     }
 #endif
-    return config;
+    return true;
 }

@@ -67,6 +67,9 @@ pl_tex solidTexture(pl_gpu gpu, uint8_t r, uint8_t g, uint8_t b)
     return pl_tex_create(gpu, &params);
 }
 
+// How long a stopped side shows why it stopped before going black
+constexpr std::chrono::seconds kStoppedMessageDuration(20);
+
 const char* sideName(Side side)
 {
     return side == Side::First ? "first" : "second";
@@ -98,7 +101,6 @@ Compositor::~Compositor()
             pl_tex_destroy(m_Vulkan->gpu, &side.overlayTex);
         }
         pl_tex_destroy(m_Vulkan->gpu, &m_Black);
-        pl_tex_destroy(m_Vulkan->gpu, &m_Divider);
         if (m_Semaphore != VK_NULL_HANDLE) {
             pl_vulkan_sem_destroy(m_Vulkan->gpu, &m_Semaphore);
         }
@@ -229,8 +231,7 @@ bool Compositor::initialize(SDL_Window* window, QString& error)
 
     m_Renderer = pl_renderer_create(m_Log, m_Vulkan->gpu);
     m_Black = solidTexture(m_Vulkan->gpu, 0, 0, 0);
-    m_Divider = solidTexture(m_Vulkan->gpu, 72, 72, 72);
-    if (!m_Renderer || !m_Black || !m_Divider) {
+    if (!m_Renderer || !m_Black) {
         error = QStringLiteral("Unable to create the split-screen renderer");
         return false;
     }
@@ -379,6 +380,20 @@ void Compositor::run()
         }
 
         processReturning();
+
+        // A stopped side goes fully black after a while (OLED burn-in)
+        const auto now = std::chrono::steady_clock::now();
+        for (SideState& side : m_Sides) {
+            const bool stopped = side.state == ChildState::Ended || side.state == ChildState::Failed;
+            if (stopped && !side.stopped) {
+                side.stopped = true;
+                side.stoppedAt = now;
+            }
+            if (side.stopped && !side.messageHidden && now - side.stoppedAt >= kStoppedMessageDuration) {
+                side.messageHidden = true;
+                dirty = true;
+            }
+        }
 
         if (dirty && !m_Stop) {
             render();
@@ -778,7 +793,7 @@ void Compositor::render()
                 text = "Waiting for video...";
             }
         }
-        else {
+        else if (!state.messageHidden) {
             text = state.text;
         }
 
@@ -808,22 +823,8 @@ void Compositor::render()
         }
     }
 
-    // The divider between the sides
-    {
-        const Rect first = sideRect(m_Layout, Side::First, width, height, gap);
-        Rect divider;
-        if (m_Layout == Layout::Vertical) {
-            divider = { first.x + first.w, 0, gap, height };
-        }
-        else {
-            divider = { 0, first.y + first.h, width, gap };
-        }
-        pl_frame target;
-        pl_frame_from_swapchain(&target, &swapFrame);
-        target.crop = { (float)divider.x, (float)divider.y, (float)(divider.x + divider.w), (float)(divider.y + divider.h) };
-        pl_frame source = frameFromTexture(m_Divider, 1, 1);
-        pl_render_image(m_Renderer, &source, &target, &fillParams);
-    }
+    // The divider between the sides is the gap left in the black clear:
+    // unlit on OLED panels, so a static bar never burns in.
 
     if (!pl_swapchain_submit_frame(m_Swapchain)) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Split screen: pl_swapchain_submit_frame() failed");

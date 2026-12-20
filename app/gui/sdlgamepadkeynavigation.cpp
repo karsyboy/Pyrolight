@@ -77,6 +77,7 @@ void SdlGamepadKeyNavigation::enable()
 
     // Start the polling timer if the window is focused
     updateTimerState();
+    emit gamepadsChanged();
 }
 
 void SdlGamepadKeyNavigation::disable()
@@ -97,6 +98,7 @@ void SdlGamepadKeyNavigation::disable()
     }
 
     SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
+    emit gamepadsChanged();
 }
 
 void SdlGamepadKeyNavigation::notifyWindowFocus(bool hasFocus)
@@ -211,6 +213,18 @@ void SdlGamepadKeyNavigation::onPollingTimerFired()
                 // by the control in focus.
                 sendKeyClick(Qt::Key_Hangup);
                 break;
+            case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
+            case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
+                for (auto gamepad : std::as_const(m_Gamepads)) {
+                    if (SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(gamepad)) == event.cbutton.which) {
+                        const QString id = gamepadId(gamepad);
+                        if (!id.isEmpty()) {
+                            emit shoulderPressed(id, event.cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER ? -1 : 1);
+                        }
+                        break;
+                    }
+                }
+                break;
             default:
                 break;
             }
@@ -227,6 +241,7 @@ void SdlGamepadKeyNavigation::onPollingTimerFired()
                 if (!m_Gamepads.contains(gc)) {
                     m_Gamepads.append(gc);
                     prepareGamepad(gc);
+                    emit gamepadsChanged();
                 }
                 else {
                     // We already have this game controller open
@@ -242,6 +257,7 @@ void SdlGamepadKeyNavigation::onPollingTimerFired()
                     m_Rearm.remove(event.cdevice.which);
                     m_Gamepads.removeAt(i);
                     SDL_GameControllerClose(gamepad);
+                    emit gamepadsChanged();
                 }
             }
             break;
@@ -289,6 +305,44 @@ void SdlGamepadKeyNavigation::onPollingTimerFired()
         else if (leftX > 30000) {
             sendKeyClick(Qt::Key_Right);
             m_LastAxisNavigationEventTime = SDL_GetTicks();
+        }
+    }
+}
+
+QString SdlGamepadKeyNavigation::gamepadId(SDL_GameController* gamepad)
+{
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+    const char* path = SDL_GameControllerPath(gamepad);
+    return path ? QString::fromUtf8(path) : QString();
+#else
+    Q_UNUSED(gamepad);
+    return QString();
+#endif
+}
+
+QVariantList SdlGamepadKeyNavigation::gamepads()
+{
+    QVariantList list;
+    for (auto gamepad : std::as_const(m_Gamepads)) {
+        const QString id = gamepadId(gamepad);
+        if (id.isEmpty()) {
+            continue;
+        }
+        const char* name = SDL_GameControllerName(gamepad);
+        list.append(QVariantMap {
+            { "id", id },
+            { "name", name ? QString::fromUtf8(name) : tr("Gamepad") },
+        });
+    }
+    return list;
+}
+
+void SdlGamepadKeyNavigation::identifyGamepad(const QString& id)
+{
+    for (auto gamepad : std::as_const(m_Gamepads)) {
+        if (gamepadId(gamepad) == id) {
+            SDL_GameControllerRumble(gamepad, 0x6000, 0x6000, 150);
+            break;
         }
     }
 }

@@ -219,6 +219,8 @@ void StreamingPreferences::loadLegacySettings(QSettings& settings)
 
 void StreamingPreferences::reload()
 {
+    // Back to the stored active profile, which may be saved again
+    m_StreamOnlyProfile = false;
     QSettings settings;
 
     int defaultVer = settings.value(SER_DEFAULTVER, 0).toInt();
@@ -380,6 +382,11 @@ QString StreamingPreferences::getSuffixFromLanguage(StreamingPreferences::Langua
 
 void StreamingPreferences::save()
 {
+    if (m_StreamOnlyProfile) {
+        // The loaded profile is not the active one; saving would overwrite it
+        return;
+    }
+
     QSettings settings;
     saveActiveProfile(settings);
     saveGlobalSettings(settings);
@@ -918,6 +925,29 @@ bool StreamingPreferences::deleteProfile(const QString& profileId)
     refreshProfiles(settings);
     setProfileError(QString());
     emit profilesChanged();
+    return true;
+}
+
+QVariantMap StreamingPreferences::profileValues(const QString& profileId) const
+{
+    if (profileId == m_ActiveProfileId) {
+        return profileSettings();
+    }
+    QSettings settings;
+    if (!profileExists(settings, profileId)) {
+        return QVariantMap();
+    }
+    return readProfileSettings(settings, profileId);
+}
+
+bool StreamingPreferences::loadProfileForStream(const QString& profileId)
+{
+    QSettings settings;
+    if (!profileExists(settings, profileId)) {
+        return false;
+    }
+    m_StreamOnlyProfile = true;
+    applyProfileSettings(readProfileSettings(settings, profileId));
     return true;
 }
 

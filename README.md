@@ -174,18 +174,23 @@ input.
 On Linux, two players can stream two different PCs at once, each on half of the
 screen. Both PCs must already be paired.
 
-1. Click the split-screen button in the toolbar.
-2. Choose **Side by side** or **Top and bottom**. Each player presses left or
-   right (up or down for top and bottom) on their controller's d-pad to move it
-   to their side. Keyboard and mouse can be moved to one side with the arrow
-   buttons or keys. Press **A** or **Next**.
-3. Choose a PC and an app for each side and press **Start**.
+1. Select the split-screen button in the toolbar.
+2. Choose **Side by side** or **Top and bottom**.
+3. Each player presses **L1** on their controller for the left (top) side or
+   **R1** for the right (bottom) side; the controller rumbles when it moves.
+   Choosing a controller or **Keyboard and mouse** also moves it to the next
+   side.
+4. Choose a **PC**, an **App** and a streaming **Profile** for each side, then
+   **Start split screen** (or press Start).
 
-Each side streams at your streaming resolution cut in half, for example
-960x1080 per side for 1920x1080 side by side. Each player ends their own stream
+The whole screen works with a controller: the d-pad or left stick moves the
+highlight, A chooses and B goes back. Each side streams with its own profile at
+that profile's resolution cut in half, for example 960x1080 for a 1920x1080
+profile side by side. Each player ends their own stream
 with Start+Select+L1+R1; Ctrl+Alt+Shift+Q ends both. `pyrolight splitscreen`
 starts a split-screen session from the command line or a Steam shortcut. Split
-screen needs the Vulkan renderer and is SDR only, without VRR; see
+screen needs the Vulkan renderer and is SDR only, without VRR. The divider and
+any side without video are pure black; see
 [split screen](docs/SPLIT_SCREEN.md) for details and limits.
 
 ## Streaming profiles

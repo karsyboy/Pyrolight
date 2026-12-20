@@ -37,6 +37,9 @@ public:
     // are never opened by this child.
     bool isGamepadAllowed(const char* path) const;
 
+    // The streaming profile this side uses, or empty for the active one
+    QString profileId() const { return m_ProfileId; }
+
     void sendStatus(ChildState state, const QString& text);
 
     // The hidden stream window. Attaching it reports it shown (which creates
@@ -70,6 +73,7 @@ private:
     bool m_HasDeviceUuid = false;
     uint8_t m_DeviceUuid[16] = {};
     std::vector<std::string> m_Gamepads;
+    QString m_ProfileId;
 
     std::thread m_Receiver;
     std::atomic<bool> m_CaptureActive{false};

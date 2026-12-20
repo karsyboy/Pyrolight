@@ -15,6 +15,7 @@
 #include <QString>
 
 #include <atomic>
+#include <chrono>
 #include <string>
 #include <thread>
 #include <vector>
@@ -78,6 +79,12 @@ private:
         std::string text;
         bool sawVideo = false;
 
+        // When the side stopped (ended or failed); its message is hidden a
+        // while later so a static message never burns into an OLED panel
+        bool stopped = false;
+        bool messageHidden = false;
+        std::chrono::steady_clock::time_point stoppedAt;
+
         uint32_t generation = 0;
         int bufferCount = 0;
         int width = 0;
@@ -118,7 +125,6 @@ private:
     pl_swapchain m_Swapchain = nullptr;
     pl_renderer m_Renderer = nullptr;
     pl_tex m_Black = nullptr;
-    pl_tex m_Divider = nullptr;
     uint8_t m_DeviceUuid[VK_UUID_SIZE] = {};
 
     VkSemaphore m_Semaphore = VK_NULL_HANDLE;

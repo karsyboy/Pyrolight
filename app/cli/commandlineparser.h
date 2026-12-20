@@ -120,6 +120,8 @@ public:
 
     QString getHost(int side) const { return m_Hosts[side]; }
     QString getAppName(int side) const { return m_Apps[side]; }
+    // A streaming profile name or ID, or empty for the active profile
+    QString getProfile(int side) const { return m_Profiles[side]; }
     // 0: side by side, 1: top and bottom
     int layout() const { return m_Layout; }
     // The side keyboard and mouse control, or -1
@@ -133,6 +135,7 @@ public:
 private:
     QString m_Hosts[2];
     QString m_Apps[2];
+    QString m_Profiles[2];
     int m_Layout = 0;
     int m_KeyboardMouseSide = -1;
     int m_Width = 0;

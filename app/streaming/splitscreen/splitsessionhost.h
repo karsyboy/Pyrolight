@@ -23,6 +23,11 @@ struct SideConfig {
     QString appName;
     // SDL device paths of the gamepads this side controls
     QStringList gamepadPaths;
+    // The streaming profile this side uses (empty: the active profile)
+    QString profileId;
+    // This side's stream resolution: its profile's resolution cut in half
+    int streamWidth = 0;
+    int streamHeight = 0;
 };
 
 struct SessionConfig {
@@ -30,9 +35,6 @@ struct SessionConfig {
     SideConfig sides[kSideCount];
     // The side keyboard and mouse control, or -1 for neither
     int keyboardMouseSide = -1;
-    // Each side's stream resolution (the streaming resolution cut in half)
-    int streamWidth = 0;
-    int streamHeight = 0;
     // Further 'stream' options for both sides
     QStringList streamArguments;
     // Geometry of the screen to open the window on (the Qt UI's screen)

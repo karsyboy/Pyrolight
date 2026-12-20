@@ -1163,17 +1163,28 @@ int main(int argc, char *argv[])
         {
             initialView = "qrc:/gui/CliStartStreamSegue.qml";
             StreamingPreferences* preferences = StreamingPreferences::get();
-            StreamCommandLineParser streamParser;
-            streamParser.parse(app.arguments(), preferences);
-            QString host    = streamParser.getHost();
-            QString appName = streamParser.getAppName();
-            auto launcher   = new CliStartStream::Launcher(host, appName, preferences, &app, streamParser.getAppId(), streamParser.terminateAppId());
 #ifdef HAVE_SPLIT_SCREEN
             QString splitError;
             if (!SplitScreen::ChildLink::initializeFromEnvironment(splitError)) {
                 qCritical() << "Split screen:" << splitError;
                 return 1;
             }
+            // A side streams with its own profile; options given on the
+            // command line still apply over it
+            if (auto link = SplitScreen::ChildLink::get()) {
+                if (!link->profileId().isEmpty() && !preferences->loadProfileForStream(link->profileId())) {
+                    link->sendStatus(SplitScreen::ChildState::Failed,
+                                     QCoreApplication::translate("SplitScreen", "The streaming profile for this side no longer exists"));
+                    return 1;
+                }
+            }
+#endif
+            StreamCommandLineParser streamParser;
+            streamParser.parse(app.arguments(), preferences);
+            QString host    = streamParser.getHost();
+            QString appName = streamParser.getAppName();
+            auto launcher   = new CliStartStream::Launcher(host, appName, preferences, &app, streamParser.getAppId(), streamParser.terminateAppId());
+#ifdef HAVE_SPLIT_SCREEN
             if (SplitScreen::ChildLink::get()) {
                 // One side of a split-screen session: no Qt window, the
                 // parent shows this stream and its status
@@ -1270,7 +1281,12 @@ int main(int argc, char *argv[])
             SplitScreenCommandLineParser splitParser;
             splitParser.parse(app.arguments());
 #ifdef HAVE_SPLIT_SCREEN
-            SplitScreen::SessionConfig config = SplitScreenManager::configFromCommandLine(splitParser, StreamingPreferences::get());
+            SplitScreen::SessionConfig config;
+            QString configError;
+            if (!SplitScreenManager::configFromCommandLine(splitParser, StreamingPreferences::get(), config, configError)) {
+                fprintf(stderr, "%s\n", qPrintable(configError));
+                return 1;
+            }
             QTimer::singleShot(0, &app, [config] {
                 const QString error = SplitScreen::SessionHost(config).run();
                 if (!error.isEmpty()) {

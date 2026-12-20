@@ -66,7 +66,10 @@ bool ChildLink::initializeFromEnvironment(QString& error)
         }
     }
 
+    link->m_ProfileId = QString::fromUtf8(qgetenv(kEnvProfile));
+
     // None of this describes anything to a process this child might start
+    qunsetenv(kEnvProfile);
     qunsetenv(kEnvSocketFd);
     qunsetenv(kEnvSide);
     qunsetenv(kEnvDeviceUuid);

@@ -3,6 +3,7 @@
 #include <QTimer>
 #include <QEvent>
 #include <QHash>
+#include <QVariantList>
 
 #include "SDL_compat.h"
 
@@ -29,9 +30,25 @@ public:
 
     Q_INVOKABLE int getConnectedGamepads();
 
+    // The open gamepads, [{ id (SDL device path), name }]. Split screen
+    // assigns gamepads to sides by these IDs.
+    Q_INVOKABLE QVariantList gamepads();
+
+    // Briefly rumbles the gamepad with this ID, so its player can tell which
+    // gamepad an action applied to.
+    Q_INVOKABLE void identifyGamepad(const QString& id);
+
+signals:
+    void gamepadsChanged();
+
+    // L1 (direction -1) or R1 (+1) was pressed on the gamepad with this ID.
+    // Navigation does not use the shoulder buttons.
+    void shoulderPressed(const QString& id, int direction);
+
 private:
     friend class GamepadNavigationTest;
     void sendKeyClick(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
+    static QString gamepadId(SDL_GameController* gamepad);
 
     void refreshInputOwnership();
     void updateInputOwnership();
