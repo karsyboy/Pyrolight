@@ -1,5 +1,14 @@
 # Pyrolight
 
+> [!IMPORTANT]
+> **This project is archived and no longer maintained.** Pyrolight is replaced by
+> [Nightjar](https://github.com/RamazanKara/nightjar) as the client for
+> [Pyroshine](https://github.com/karsyboy/pyroshine). Nightjar decodes PyroWave on Windows,
+> Linux and macOS, runs on Android, iOS and the Steam Deck, and Pyroshine supports its
+> PyroWave framing, link pacing and native controller models. Existing releases stay
+> available below; new Pyroshine features target Nightjar only. Nightjar pairs again once
+> with each host: its client identity and settings are its own.
+
 <p align="center"><img src="assets/icon.png" alt="Pyrolight" width="160"></p>
 
 <p align="center">
